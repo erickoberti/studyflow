@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { LIMIT_FILE, importanceSchema, itemSchema } from "./vertical-syllabus";
 
 export const BACKUP_FORMAT = "studyflow-server-backup";
 export const BACKUP_VERSION = 1;
@@ -9,7 +10,7 @@ export const BACKUP_MODELS = [
   "StudyGuideSettings", "StudyGuideCycleState", "CycleProgram", "CycleProgramItem", "ActiveStudySession", "StudySession", "CycleProgramCompletion",
   "ReviewSchedule", "SubjectProgress", "MockExam", "MockExamDisciplineResult",
   "SyllabusProgress", "DailyGoalSettings", "ManualDailyGoal", "ManualDailyGoalCheck",
-  "DailyReflection",
+  "DailyReflection", "VerticalSyllabus", "VerticalSyllabusItem",
 ] as const;
 
 export type BackupModel = typeof BACKUP_MODELS[number];
@@ -41,6 +42,8 @@ const references: Partial<Record<BackupModel, Record<string, BackupModel>>> = {
   ManualDailyGoal: { studyGuideId: "StudyGuide" },
   ManualDailyGoalCheck: { studyGuideId: "StudyGuide", manualGoalId: "ManualDailyGoal" },
   DailyReflection: { studyGuideId: "StudyGuide" },
+  VerticalSyllabus: { studyGuideId: "StudyGuide" },
+  VerticalSyllabusItem: { syllabusId: "VerticalSyllabus" },
 };
 
 function isObject(value: unknown): value is Row {
@@ -57,6 +60,8 @@ function validScalar(value: unknown, type: string, isList: boolean): boolean {
     case "Float": case "Decimal": return typeof value === "number" && Number.isFinite(value);
     case "DateTime": return typeof value === "string" && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString() === value;
     case "Json": return value !== undefined;
+    case "Bytes": return typeof value === "string" && value.length <= Math.ceil(LIMIT_FILE / 3) * 4
+      && Buffer.from(value, "base64").length <= LIMIT_FILE && Buffer.from(value, "base64").toString("base64") === value;
     default: return false;
   }
 }
@@ -67,6 +72,14 @@ export function backupSelect(modelName: BackupModel) {
   return Object.fromEntries(model.fields.filter((field) => field.kind !== "object").map((field) => [field.name, true]));
 }
 
+export function backupOwnerFilter(name: BackupModel, userId: string) {
+  if (name === "CycleProgramItem") return { program: { userId } };
+  if (name === "CycleProgramCompletion") return { item: { program: { userId } } };
+  if (name === "MockExamDisciplineResult") return { mockExam: { userId } };
+  if (name === "VerticalSyllabusItem") return { syllabus: { userId } };
+  return { userId };
+}
+
 export function validateBackup(raw: unknown, userId: string): { data: BackupData; activeStudyGuideId: string | null } {
   if (!isObject(raw) || raw.format !== BACKUP_FORMAT || raw.version !== BACKUP_VERSION) {
     throw new InvalidBackupError("Formato ou versão de backup incompatível.");
@@ -75,7 +88,7 @@ export function validateBackup(raw: unknown, userId: string): { data: BackupData
   if (typeof raw.exportedAt !== "string" || Number.isNaN(Date.parse(raw.exportedAt))) throw new InvalidBackupError("Data de exportação inválida.");
   if (!isObject(raw.data)) throw new InvalidBackupError("Backup incompleto.");
   const sourceData = { ...raw.data };
-  for (const name of ["CycleProgram", "CycleProgramItem", "CycleProgramCompletion"]) sourceData[name] ??= [];
+  for (const name of ["CycleProgram", "CycleProgramItem", "CycleProgramCompletion", "VerticalSyllabus", "VerticalSyllabusItem"]) sourceData[name] ??= [];
   if (Object.keys(sourceData).length !== BACKUP_MODELS.length) throw new InvalidBackupError("Backup incompleto.");
   if (raw.activeStudyGuideId !== null && typeof raw.activeStudyGuideId !== "string") throw new InvalidBackupError("Guia ativo inválido.");
 
@@ -105,6 +118,8 @@ export function validateBackup(raw: unknown, userId: string): { data: BackupData
           throw new InvalidBackupError(`Campo inválido: ${name}.${field.name}.`);
         }
       }
+      if (name === "VerticalSyllabusItem" && !itemSchema.safeParse(value).success) throw new InvalidBackupError("Item de edital inválido.");
+      if (name === "VerticalSyllabus" && !importanceSchema.safeParse(value.importance).success) throw new InvalidBackupError("Pesos do edital inválidos.");
       if ("userId" in value && value.userId !== userId) throw new InvalidBackupError(`Conta incompatível em ${name}.`);
       const id = value.id as string;
       if (!id || seen.has(id)) throw new InvalidBackupError(`ID repetido ou vazio em ${name}.`);
@@ -156,6 +171,12 @@ export function validateBackup(raw: unknown, userId: string): { data: BackupData
 }
 
 export function restoreRows(data: BackupData, name: BackupModel) {
-  const dates = new Set(models.get(name)!.fields.filter((field) => field.type === "DateTime").map((field) => field.name));
-  return data[name].map((row) => Object.fromEntries(Object.entries(row).map(([key, value]) => [key, value !== null && dates.has(key) ? new Date(value as string) : value])));
+  const fields = new Map(models.get(name)!.fields.map(field => [field.name, field.type]));
+  return data[name].map(row => Object.fromEntries(Object.entries(row).map(([key, value]) => {
+    const type = fields.get(key);
+    if (type === "Json" && value === null) return [key, Prisma.DbNull];
+    if (type === "DateTime" && value !== null) return [key, new Date(value as string)];
+    if (type === "Bytes" && value !== null) return [key, Buffer.from(value as string, "base64")];
+    return [key, value];
+  })));
 }

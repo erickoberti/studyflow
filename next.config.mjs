@@ -5,8 +5,15 @@ const isDev = process.env.NODE_ENV === "development";
 /** @type {import("next").NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  serverExternalPackages: ["pdfjs-dist"],
   allowedDevOrigins: ["127.0.0.1"],
   outputFileTracingRoot: process.cwd(),
+  outputFileTracingIncludes: {
+    "/api/editais": [
+      "./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
+      "./node_modules/pdfjs-dist/{cmaps,standard_fonts,wasm}/**/*",
+    ],
+  },
   experimental: { serverActions: { bodySizeLimit: "2mb" } },
 };
 

@@ -50,6 +50,7 @@ model User {
   manualGoalChecks    ManualDailyGoalCheck[]
   dailyReflections    DailyReflection[]
   cyclePrograms       CycleProgram[]
+  verticalSyllabi     VerticalSyllabus[]
 }
 
 model StudyGuide {
@@ -80,6 +81,7 @@ model StudyGuide {
   manualGoalChecks    ManualDailyGoalCheck[]
   dailyReflections    DailyReflection[]
   cycleProgram        CycleProgram?
+  verticalSyllabi     VerticalSyllabus[]
 
   @@unique([userId, name])
   @@index([userId])
@@ -590,4 +592,58 @@ model DailyReflection {
 
   @@unique([userId, studyGuideId, dayKey])
   @@index([userId, studyGuideId, dayKey])
+}
+
+model VerticalSyllabus {
+  id           String                 @id @default(cuid())
+  userId       String
+  studyGuideId String?
+  contest      String
+  agency       String
+  board        String
+  role         String
+  year         Int
+  examDate     DateTime?              @db.Date
+  revision     String
+  sourceText   String
+  sourceName   String?
+  sourceType   String?
+  sourceFile   Bytes?
+  warnings     String[]
+  importance   Json                   @default("[]")
+  version      Int                    @default(1)
+  createdAt    DateTime               @default(now())
+  updatedAt    DateTime               @updatedAt
+  user         User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  studyGuide   StudyGuide?            @relation(fields: [studyGuideId], references: [id], onDelete: SetNull)
+  items        VerticalSyllabusItem[]
+
+  @@index([userId, updatedAt])
+  @@index([studyGuideId])
+}
+
+model VerticalSyllabusItem {
+  id             String           @id @default(uuid())
+  syllabusId     String
+  discipline     String
+  topic          String
+  subtopic       String
+  original       String
+  originalOrder  Int
+  manualOrder    Int
+  page           Int?
+  section        String
+  weight         Float?
+  questions      Int?
+  notes          String
+  reviewed       Boolean
+  reviewMarked   Boolean
+  priority       Int?
+  proposalKind   String
+  proposal       String
+  coverage       String?
+  manualLinks    Json?
+  syllabus       VerticalSyllabus @relation(fields: [syllabusId], references: [id], onDelete: Cascade)
+
+  @@index([syllabusId, originalOrder])
 }

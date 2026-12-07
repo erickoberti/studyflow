@@ -3,7 +3,7 @@ import { getServerSession } from "next-auth";
 import { Prisma } from "@prisma/client";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { BACKUP_FORMAT, BACKUP_MODELS, BACKUP_VERSION, backupSelect, InvalidBackupError, restoreRows, validateBackup, type BackupModel } from "@/lib/backup";
+import { BACKUP_FORMAT, BACKUP_MODELS, BACKUP_VERSION, backupOwnerFilter, backupSelect, InvalidBackupError, restoreRows, validateBackup, type BackupModel } from "@/lib/backup";
 import { recalculateSubjectProgress } from "@/lib/subject-progress";
 
 type BackupDelegate = {
@@ -17,12 +17,6 @@ function delegate(db: Prisma.TransactionClient, name: BackupModel): BackupDelega
   return (db as unknown as Record<string, BackupDelegate>)[key];
 }
 
-function ownerFilter(name: BackupModel, userId: string) {
-  if (name === "CycleProgramItem") return { program: { userId } };
-  if (name === "CycleProgramCompletion") return { item: { program: { userId } } };
-  return name === "MockExamDisciplineResult" ? { mockExam: { userId } } : { userId };
-}
-
 export async function GET() {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) {
@@ -34,7 +28,10 @@ export async function GET() {
     const user = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { activeStudyGuideId: true } });
     const data: Record<string, unknown> = {};
     for (const name of BACKUP_MODELS) {
-      data[name] = await delegate(tx, name).findMany({ where: ownerFilter(name, userId), select: backupSelect(name), orderBy: { id: "asc" } });
+      const rows = await delegate(tx, name).findMany({ where: backupOwnerFilter(name, userId), select: backupSelect(name), orderBy: { id: "asc" } });
+      data[name] = name === "VerticalSyllabus" ? rows.map(row => ({
+        ...row, sourceFile: row.sourceFile instanceof Uint8Array ? Buffer.from(row.sourceFile).toString("base64") : null,
+      })) : rows;
     }
     return { format: BACKUP_FORMAT, version: BACKUP_VERSION, accountId: userId, exportedAt: new Date().toISOString(), activeStudyGuideId: user.activeStudyGuideId, data };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 60_000 });
@@ -75,7 +72,7 @@ export async function POST(request: NextRequest) {
       if (pending) throw new InvalidBackupError("Há operações offline do servidor pendentes; sincronize ou resolva antes da restauração.");
       await tx.user.update({ where: { id: session.user.id }, data: { activeStudyGuideId: null } });
       await tx.offlineOperation.deleteMany({ where: { userId: session.user.id } });
-      for (const name of [...BACKUP_MODELS].reverse()) await delegate(tx, name).deleteMany({ where: ownerFilter(name, session.user.id) });
+      for (const name of [...BACKUP_MODELS].reverse()) await delegate(tx, name).deleteMany({ where: backupOwnerFilter(name, session.user.id) });
       for (const name of BACKUP_MODELS) {
         const rows = restoreRows(validated.data, name);
         if (rows.length) await delegate(tx, name).createMany({ data: rows });

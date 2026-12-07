@@ -4,7 +4,7 @@ import { prisma } from "../src/lib/prisma";
 import { cycleService } from "../src/lib/cycle-service";
 import { defaultProgramRows, type ProgramRow } from "../src/lib/programmed-cycle";
 import { getCycleProgram, saveCycleProgram, extendCycleProgram, setProgramPosition } from "../src/lib/programmed-cycle-service";
-import { BACKUP_FORMAT, BACKUP_VERSION, BACKUP_MODELS, backupSelect, validateBackup } from "../src/lib/backup";
+import { BACKUP_FORMAT, BACKUP_VERSION, BACKUP_MODELS, backupOwnerFilter, backupSelect, validateBackup } from "../src/lib/backup";
 
 const url = process.env.DATABASE_URL ? new URL(process.env.DATABASE_URL) : null;
 const isolated = process.env.PROGRAM_CYCLE_INTEGRATION === "true" && url?.hostname === "127.0.0.1" && url.pathname === "/studyflow_program_test";
@@ -58,7 +58,7 @@ test("19×4 segue posição e volta, preserva outro guia e restaura backup com m
     const data: Record<string, unknown> = {};
     for (const model of BACKUP_MODELS) {
       const delegate = prisma[model[0].toLowerCase() + model.slice(1) as keyof typeof prisma] as unknown as { findMany(args: unknown): Promise<unknown[]> };
-      const where = model === "CycleProgramItem" ? { program: { userId } } : model === "CycleProgramCompletion" ? { item: { program: { userId } } } : model === "MockExamDisciplineResult" ? { mockExam: { userId } } : { userId };
+      const where = backupOwnerFilter(model, userId);
       data[model] = await delegate.findMany({ where, select: backupSelect(model) });
     }
     const backup = JSON.parse(JSON.stringify({ format: BACKUP_FORMAT, version: BACKUP_VERSION, accountId: userId, exportedAt: new Date().toISOString(), activeStudyGuideId: null, data }));

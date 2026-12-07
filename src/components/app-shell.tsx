@@ -8,6 +8,7 @@ import {
   ChevronDown,
   BookOpen,
   BookOpenCheck,
+  FileText,
   LayoutDashboard,
   ListChecks,
   Menu,
@@ -30,6 +31,7 @@ const links = [
   { href: "/base", label: "Matérias", icon: BookOpen },
   { href: "/registros", label: "Histórico", icon: ListChecks },
   { href: "/revisao", label: "Revisões", icon: Repeat2 },
+  { href: "/editais", label: "Editais", icon: FileText },
   { href: "/mais", label: "Mais recursos", icon: Menu },
 ];
 
@@ -77,7 +79,7 @@ export function AppShell({
             <div className="mb-8 flex items-center gap-3"><BrandLogo className="h-9 w-9 rounded-control object-cover" /><div><p className="font-[family-name:var(--font-jakarta)] text-lg font-bold tracking-tight">StudyFlow</p><p className="text-[11px] text-textSecondary">Um estudo de cada vez.</p></div></div>
             <p className="mb-3 text-xs font-medium text-textSecondary">Sua rotina</p>
             <nav className="space-y-1" aria-label="Navegação principal">
-              {links.map((item) => { const Icon = item.icon; const active = isActivePath(pathname, item.href) || (item.href === "/mais" && !links.slice(0, 6).some((link) => isActivePath(pathname, link.href))); return <Link key={item.href} href={item.href} aria-current={active ? "page" : undefined} className={cn("flex min-h-11 items-center gap-3 rounded-control px-3 text-sm transition-colors", active ? "bg-navigation font-semibold text-white" : "text-textSecondary hover:bg-elevated hover:text-textPrimary")}><Icon size={17} />{item.label}</Link>; })}
+              {links.map((item) => { const Icon = item.icon; const active = isActivePath(pathname, item.href) || (item.href === "/mais" && !links.some((link) => link.href !== "/mais" && isActivePath(pathname, link.href))); return <Link key={item.href} href={item.href} aria-current={active ? "page" : undefined} className={cn("flex min-h-11 items-center gap-3 rounded-control px-3 text-sm transition-colors", active ? "bg-navigation font-semibold text-white" : "text-textSecondary hover:bg-elevated hover:text-textPrimary")}><Icon size={17} />{item.label}</Link>; })}
             </nav>
           </div>
           <div className="mt-auto border-t p-5"><div className="flex items-center gap-3 rounded-control bg-elevated p-3"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-control bg-primary text-white"><UserCircle2 size={18} /></span><div className="min-w-0 flex-1"><p className="truncate text-xs font-semibold">{userName}</p><p className="truncate text-[10px] text-textSecondary">{userEmail}</p></div><button type="button" onClick={handleSignOut} aria-label="Sair" title="Sair" className="grid w-11 shrink-0 place-items-center rounded-control text-textSecondary hover:text-primary"><LogOut size={16} /></button></div></div>

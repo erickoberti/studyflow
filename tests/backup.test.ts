@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Prisma } from "@prisma/client";
 import { BACKUP_FORMAT, BACKUP_MODELS, BACKUP_VERSION, backupSelect, restoreRows, validateBackup } from "../src/lib/backup";
+import { emptyItem } from "../src/lib/vertical-syllabus";
 
 function emptyBackup() {
   return {
@@ -18,7 +19,7 @@ test("backup cobre os modelos de dados da conta sem autenticação nem ledger", 
   assert.ok(!BACKUP_MODELS.some((name) => ["User", "PasswordResetToken", "OfflineOperation"].includes(name)));
   assert.ok(!Object.keys(backupSelect("StudyGuide")).includes("user"));
   const owned = Prisma.dmmf.datamodel.models.filter((model) => model.fields.some((field) => field.name === "userId") && !["PasswordResetToken", "OfflineOperation"].includes(model.name)).map((model) => model.name).sort();
-  assert.deepEqual([...BACKUP_MODELS].filter((name) => !["MockExamDisciplineResult", "CycleProgramItem", "CycleProgramCompletion"].includes(name)).sort(), owned);
+  assert.deepEqual([...BACKUP_MODELS].filter((name) => !["MockExamDisciplineResult", "CycleProgramItem", "CycleProgramCompletion", "VerticalSyllabusItem"].includes(name)).sort(), owned);
 });
 
 test("backup vazio versionado é válido e formatos antigos ou incompletos são recusados", () => {
@@ -58,4 +59,23 @@ test("backup anterior sem programação continua aceito sem criar sessões ou po
   assert.deepEqual(data.CycleProgramItem, []);
   assert.deepEqual(data.StudySession, []);
   assert.deepEqual(data.CycleEntry, []);
+});
+
+test("backup de editais recupera o arquivo original e mantém vínculos nulos", () => {
+  const backup = emptyBackup();
+  const bytes = Buffer.from("PDF de teste");
+  const date = "2026-12-07T12:00:00.000Z";
+  backup.data.VerticalSyllabus.push({
+    id: "edital-1", userId: "user-1", studyGuideId: null,
+    contest: "Concurso", agency: "", board: "", role: "", year: 2026, examDate: null, revision: "",
+    sourceText: "", sourceName: "edital.pdf", sourceType: "application/pdf", sourceFile: bytes.toString("base64"),
+    warnings: [], importance: [], version: 1, createdAt: date, updatedAt: date,
+  });
+  backup.data.VerticalSyllabusItem.push({
+    ...emptyItem("b9595fd7-8337-4fb4-8c3f-28dc488f21ea"),
+    syllabusId: "edital-1", manualOrder: 0, topic: "Crase",
+  });
+  const { data } = validateBackup(backup, "user-1");
+  assert.deepEqual(restoreRows(data, "VerticalSyllabus")[0].sourceFile, bytes);
+  assert.equal(restoreRows(data, "VerticalSyllabusItem")[0].manualLinks, Prisma.DbNull);
 });

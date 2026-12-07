@@ -1,0 +1,104 @@
+.panel {
+  @apply min-w-0 rounded-card border bg-surface p-4 sm:p-6;
+}
+.panel h2 {
+  @apply mb-2 text-lg font-semibold;
+}
+.fields {
+  @apply mt-3 grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-4;
+}
+.field, .fields label {
+  @apply flex min-w-0 flex-col gap-1 text-sm font-medium;
+}
+.field input:not([type="checkbox"]), .field select, .field textarea,
+.fields input, .fields select {
+  @apply w-full min-w-0 rounded-control border bg-backgroundLight px-3 py-2 font-normal text-textPrimary dark:bg-backgroundDark;
+}
+.source {
+  @apply flex flex-wrap items-center gap-3;
+}
+.warning, .error {
+  @apply rounded-control border p-3 text-sm;
+}
+.warning {
+  @apply border-primary/20 bg-primary/5;
+}
+.error {
+  @apply mt-3 border-danger/30 bg-danger/10;
+}
+.metrics {
+  @apply my-4 grid gap-3 sm:grid-cols-3;
+}
+.metrics > div {
+  @apply rounded-control border bg-elevated px-4 py-3;
+}
+.metrics strong {
+  @apply text-2xl font-semibold;
+}
+.metrics p {
+  @apply text-sm text-textSecondary;
+}
+.panel progress {
+  @apply mt-2 block h-1.5 w-full max-w-xs overflow-hidden rounded-full accent-primary;
+}
+.statuses {
+  @apply flex flex-wrap gap-2;
+}
+.statuses span, .badge {
+  @apply inline-block rounded-control border px-2 py-1 text-xs font-medium;
+}
+.statuses [data-status="MISSING"], .badge[data-status="MISSING"] {
+  @apply border-danger/20 bg-danger/10;
+}
+.statuses [data-status="COVERED"], .badge[data-status="COVERED"] {
+  @apply border-primary/20 bg-primary/10;
+}
+.statuses [data-status="PARTIAL"], .badge[data-status="PARTIAL"],
+.statuses [data-status="UNCERTAIN"], .badge[data-status="UNCERTAIN"] {
+  @apply bg-elevated;
+}
+.discipline {
+  @apply mb-2 overflow-hidden rounded-control border;
+}
+.discipline > summary {
+  @apply cursor-pointer break-words bg-elevated px-3 py-3 font-semibold;
+}
+.discipline > summary span {
+  @apply ml-2 text-xs text-textSecondary;
+}
+.table {
+  @apply w-full table-fixed border-collapse text-left text-sm;
+}
+.table thead {
+  @apply text-xs text-textSecondary;
+}
+.table th, .table td {
+  @apply break-words border-t px-2 py-2 align-top sm:px-3;
+}
+.table thead th:nth-child(2) {
+  @apply w-[26%] sm:w-32;
+}
+.table thead th:nth-child(3) {
+  @apply w-[23%] sm:w-28;
+}
+.itemToggle {
+  @apply w-full break-words rounded-control text-left font-medium hover:text-primary;
+}
+.itemToggle small {
+  @apply block pl-3 font-normal text-textSecondary;
+}
+.table td.itemDetails {
+  @apply bg-backgroundLight p-3 dark:bg-backgroundDark sm:p-5;
+}
+.excerpt {
+  @apply mt-2 whitespace-pre-wrap rounded-control border bg-surface p-3 text-sm;
+}
+.links {
+  @apply space-y-2;
+}
+.links li {
+  @apply flex flex-wrap items-end gap-3 rounded-control border bg-surface p-3;
+}
+.save {
+  @apply sticky bottom-16 z-10 space-y-2 rounded-card border bg-surface p-3 shadow-sm lg:bottom-2;
+}
