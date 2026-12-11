@@ -11,21 +11,32 @@
   --accent: #4648d4;
   --secondary-rgb: 89 88 101; --success-rgb: 6 117 84;
   --warning-rgb: 146 84 14; --critical-rgb: 180 35 50;
-  --text-secondary: #595865; --border: #dedfe5;
-  --radius-card: 12px; --radius-feature: 16px;
+  --text-secondary: #595865; --border: #e6e6ec;
+  --track: #ececf2;
+  --radius-card: 16px; --radius-feature: 20px;
 }
 .dark {
   color-scheme: dark;
-  --background: #0c0e15; --foreground: #f1f5f9;
-  --surface: #151927; --surface-elevated: #1d2436;
-  --surface-rgb: 21 25 39; --elevated-rgb: 29 36 54;
-  --foreground-rgb: 241 245 249; --primary-rgb: 98 100 230;
-  --navigation-rgb: 98 100 230;
+  --background: #0f1017; --foreground: #f1f1f6;
+  --surface: #181a24; --surface-elevated: #242633;
+  --surface-rgb: 24 26 36; --elevated-rgb: 36 38 51;
+  --foreground-rgb: 241 241 246; --primary-rgb: 91 94 232;
+  --navigation-rgb: 91 94 232;
   --accent: #b3b6ff;
-  --secondary-rgb: 148 163 184; --success-rgb: 52 211 153;
+  --secondary-rgb: 163 163 181; --success-rgb: 52 211 153;
   --warning-rgb: 251 191 36; --critical-rgb: 248 113 113;
-  --text-secondary: #a8b4c7; --border: rgb(255 255 255 / 0.13);
+  --text-secondary: #a3a3b5; --border: #2a2c3b;
+  --track: #262836;
 }
+/* Cor por matéria: o componente define --disc (tema claro) e --disc-dark (tema escuro) via disciplineColorStyle(). */
+.sf-disc { --d: var(--disc, rgb(var(--primary-rgb))); }
+.dark .sf-disc { --d: var(--disc-dark, var(--accent)); }
+.sf-disc-dot { display: inline-block; flex-shrink: 0; width: 10px; height: 10px; border-radius: 3px; background: var(--d); }
+.sf-disc-tag { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 99px; font-size: 12px; font-weight: 600; color: var(--foreground); background: color-mix(in srgb, var(--d) 16%, transparent); }
+.sf-disc-tag::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--d); }
+.sf-disc-badge { display: grid; place-items: center; flex-shrink: 0; width: 40px; height: 40px; border-radius: 12px; font-size: 13px; font-weight: 700; color: #ffffff; background: var(--d); }
+.dark .sf-disc-badge { color: #0f1017; }
+.sf-disc .sf-progress > span { background: var(--d); }
 @layer components {
   .sf-surface { @apply rounded-card bg-surface; }
   .sf-chip { @apply inline-flex items-center gap-1.5 rounded-control bg-elevated px-2.5 py-1 text-xs font-medium; }
@@ -99,7 +110,7 @@ select:disabled {
   cursor: not-allowed;
 }
 
-.sf-progress { height: 7px; border-radius: 99px; background: var(--surface-elevated); overflow: hidden; }
+.sf-progress { height: 8px; border-radius: 99px; background: var(--track); overflow: hidden; }
 .sf-progress > span { display: block; height: 100%; border-radius: inherit; background: rgb(var(--primary-rgb)); transition: width .2s ease; }
 .sf-tec-reference { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); font-size: 13px; }
 .sf-tec-reference > svg { flex-shrink: 0; color: var(--accent); }
