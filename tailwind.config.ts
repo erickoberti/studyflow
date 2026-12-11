@@ -11,7 +11,8 @@ const config: Config = {
     extend: {
       colors: {
         backgroundLight: "var(--background)",
-        backgroundDark: "#0c0e15",
+        backgroundDark: "var(--background)",
+        ink: "rgb(var(--foreground-rgb) / <alpha-value>)",
         panelDark: "rgb(var(--surface-rgb) / <alpha-value>)",
         surface: "rgb(var(--surface-rgb) / <alpha-value>)",
         elevated: "rgb(var(--elevated-rgb) / <alpha-value>)",
