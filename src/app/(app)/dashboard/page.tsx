@@ -56,7 +56,7 @@ export default async function DashboardPage() {
   const finished = program?.status === "COMPLETED";
   const next = preview[1];
   const completedPositions = new Set((program?.items ?? []).filter(item => item.roundNumber === round && item.completion).map(item => item.entry.orderIndex));
-  const track = cycleEntries.map(entry => ({ ...entry, state: entry.orderIndex === position ? "current" : completedPositions.has(entry.orderIndex) ? "done" : "pending" }));
+  const track = cycleEntries.map(entry => ({ ...entry, name: entry.discipline?.name ?? "Matéria", state: entry.orderIndex === position ? "current" : completedPositions.has(entry.orderIndex) ? "done" : "pending" }));
   const dayScale = Math.max(goal, ...week.map(day => day.questions), 1);
   const performance = [...dashboard.disciplineStats].filter(item => item.questions > 0).sort((a, b) => b.questions - a.questions).slice(0, 3);
 
@@ -85,7 +85,7 @@ export default async function DashboardPage() {
 
     {(current || active) && track.length ? <section className={styles.track} aria-labelledby="cycle-track-title">
       <header><h2 id="cycle-track-title">Trilha do ciclo · volta {round}</h2><Link href="/ciclo" className={styles.textLink}>Abrir ciclo <ArrowRight size={15} aria-hidden /></Link></header>
-      <ol className={styles.trackList} style={{ gridTemplateColumns: `repeat(${track.length}, minmax(0, 1fr))` }}>{track.map(entry => <li key={entry.id} className="sf-disc" style={disciplineColorStyle(entry.discipline.name)} data-state={entry.state} title={`#${entry.orderIndex} ${entry.discipline.name}`}><span className="sr-only">Posição {entry.orderIndex}: {entry.discipline.name}{entry.state === "current" ? " (atual)" : entry.state === "done" ? " (concluída nesta volta)" : ""}</span></li>)}</ol>
+      <ol className={styles.trackList} style={{ gridTemplateColumns: `repeat(${track.length}, minmax(0, 1fr))` }}>{track.map(entry => <li key={entry.id} className="sf-disc" style={disciplineColorStyle(entry.name)} data-state={entry.state} title={`#${entry.orderIndex} ${entry.name}`}><span className="sr-only">Posição {entry.orderIndex}: {entry.name}{entry.state === "current" ? " (atual)" : entry.state === "done" ? " (concluída nesta volta)" : ""}</span></li>)}</ol>
       <p className={styles.caption}>{program ? `${completedPositions.size} de ${track.length} posições concluídas nesta volta · ` : ""}Agora: #{position} {discipline}{next ? ` · a seguir: #${next.orderIndex} ${next.discipline.name}` : ""}</p>
     </section> : null}
 
