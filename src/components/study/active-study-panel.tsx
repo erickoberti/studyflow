@@ -17,6 +17,7 @@ import { calculateElapsedSeconds } from "@/lib/study-timer";
 import { STUDY_ACTIVITY_LABELS, type StudyActivity } from "@/lib/study-activity";
 import { TecReference, type TecStudyReference } from "@/components/study-ui";
 import { useDialogFocus } from "@/components/use-dialog-focus";
+import { disciplineColorStyle } from "@/lib/discipline-color";
 
 type Active = {
   id: string;
@@ -356,7 +357,7 @@ export function ActiveStudyPanel({
     <div className={focusMode ? "study-panel mx-auto max-w-4xl" : "study-panel"}>
       <section aria-labelledby="study-subject" className="min-w-0">
         <div className="study-heading">
-          <div className="study-cycle-line"><span className="study-cycle-tag">Ciclo atual · volta {current.round ?? 1}{current.totalRounds ? `/${current.totalRounds}` : ""}</span><span>Posição #{current.position ?? "avulsa"}{referencePresentation && current.position ? ` de ${referencePresentation.positions}` : ""}</span><span className="study-discipline">{current.discipline}</span></div>
+          <div className="study-cycle-line"><span className="study-cycle-tag">Ciclo atual · volta {current.round ?? 1}{current.totalRounds ? `/${current.totalRounds}` : ""}</span><span>Posição #{current.position ?? "avulsa"}{referencePresentation && current.position ? ` de ${referencePresentation.positions}` : ""}</span><span className="study-discipline sf-disc sf-disc-tag" style={disciplineColorStyle(current.discipline)}>{current.discipline}</span></div>
           <h2 id="study-subject">{current.subject}</h2>
           <p data-study-subtitle className="study-subtitle">{current.discipline}</p>
           <div className="study-metadata">
@@ -407,7 +408,7 @@ export function ActiveStudyPanel({
       </section>
       {!focusMode ? <aside className="study-context-strip study-footer">
         {showStandaloneLink ? <div className="study-standalone"><Link href="/registro?novo=1"><span aria-hidden>＋</span> Registrar estudo avulso (fora do ciclo)</Link></div> : null}
-        <section aria-label="Progresso de hoje" className="study-today"><div><p><b>Hoje: {summary.todayQuestions}/{summary.dailyGoal} q.</b></p><p>{Math.floor(summary.todayMinutes / 60)}h {summary.todayMinutes % 60}min acumuladas · {summary.streak} dias seguidos</p></div><div className="study-day-progress" role="progressbar" aria-label="Progresso de questões hoje" aria-valuemin={0} aria-valuemax={100} aria-valuenow={goalProgress}><div style={{ width: goalProgress + "%" }} /></div></section>
+        <section aria-label="Progresso de hoje" className="study-today"><div><p><b>Hoje: {summary.todayQuestions}/{summary.dailyGoal} q.</b></p><p>{Math.floor(summary.todayMinutes / 60)}h {summary.todayMinutes % 60}min acumuladas · {summary.streak} {summary.streak === 1 ? "dia seguido" : "dias seguidos"}</p></div><div className="study-day-progress" role="progressbar" aria-label="Progresso de questões hoje" aria-valuemin={0} aria-valuemax={100} aria-valuenow={goalProgress}><div style={{ width: goalProgress + "%" }} /></div></section>
         {nextSuggestion ? <section aria-label="Próximo assunto" className="study-next"><span>A seguir:</span><div><b>{nextSuggestion.discipline}</b><span>{nextSuggestion.subject}</span>{nextSuggestion.position ? <small>#{nextSuggestion.position}</small> : null}</div></section> : null}
         <section aria-label="Contexto do assunto" className="sr-only"><p>Média {current.average.toFixed(0)}% · Peso {current.weight} · Posição #{current.position ?? "avulsa"} · Último estudo {relativeDate(current.last)}</p></section>
       </aside> : null}

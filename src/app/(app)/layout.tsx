@@ -2,13 +2,24 @@ import { AppShell } from "@/components/app-shell";
 import { ensureAuthenticated } from "@/app/actions";
 import { requireUser } from "@/lib/auth";
 import { getStudyGuideState } from "@/lib/study-guide";
+import { prisma } from "@/lib/prisma";
 
 export default async function ProtectedLayout({ children }: { children: React.ReactNode }) {
   await ensureAuthenticated();
   const user = await requireUser();
   const state = await getStudyGuideState(user.id);
+  // Leitura simples (sem criar registros) da data da prova do guia ativo, para a contagem regressiva do menu.
+  const examDate = state.activeGuide
+    ? await prisma.studyGuideSettings.findUnique({ where: { studyGuideId: state.activeGuide.id }, select: { examDate: true } }).then(row => row?.examDate ?? null).catch(() => null)
+    : null;
+  const now = new Date();
+  const daysToExam = examDate ? Math.ceil((examDate.getTime() - now.getTime()) / 86_400_000) : null;
+  const examCountdown = examDate && daysToExam !== null && daysToExam >= 0
+    ? { days: daysToExam, date: new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "America/Sao_Paulo" }).format(examDate) }
+    : null;
   return (
     <AppShell
+      examCountdown={examCountdown}
       currentUser={{
         name: user.name,
         email: user.email,
