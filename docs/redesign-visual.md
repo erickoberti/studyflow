@@ -1,0 +1,27 @@
+# Redesign visual (branch `new-visual`)
+
+Alterações só de apresentação. Nenhuma regra de ciclo, sessão, sincronização offline, schema ou migração foi modificada.
+
+## O que mudou
+
+- **Tema escuro**: fundo `#0f1017`, superfícies `#181a24` e bordas `#2a2c3b`, com mais separação entre fundo e cards. Índigo mais vivo (`91 94 232`) e textos secundários mais legíveis. O fundo do tema claro foi mantido.
+- **Cor por matéria** (`src/lib/discipline-color.ts`): cada matéria recebe uma cor fixa, com um tom para o tema claro e outro para o escuro. As classes `.sf-disc`, `.sf-disc-dot`, `.sf-disc-tag` e `.sf-disc-badge` ficam em `globals.css`. A cor é usada no painel, no mapa e na sequência do ciclo, no histórico e na tela de estudo.
+- **Painel**:
+  - O card do próximo estudo ficou sem a borda lateral e sem o degradê.
+  - Nova trilha do ciclo, com as posições da volta coloridas por matéria. "Concluída" vem das conclusões da programação, quando ela existe.
+  - A semana virou barras por dia, em vez de bolinhas.
+  - Atividade recente e desempenho usam a cor da matéria.
+- **Menu lateral**:
+  - O item ativo agora usa um fundo suave.
+  - Nova contagem regressiva para a prova, exibida só quando o guia tem data da prova. O layout faz uma leitura simples, sem criar registros.
+- **Ciclo**:
+  - O mapa usa a cor da matéria. A posição atual ganha contorno, e a próxima, borda tracejada.
+  - Cada linha da sequência mostra a cor da matéria.
+- **Histórico**: cards sem borda lateral, com o ícone na cor da matéria.
+- **Correções**:
+  - "1 dia seguido" (antes: "1 dias seguidos").
+  - Classe `text-ink` definida no Tailwind (o `StatCard` usava uma cor inexistente).
+
+## Testes visuais
+
+`e2e/stitch-palette.spec.ts` e `e2e/visual-fidelity.spec.ts` comparam cores exatas do tema escuro antigo. Elas já divergiam da `main` antes desta branch. Atualize os valores esperados se a nova paleta for aprovada.
