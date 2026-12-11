@@ -46,13 +46,13 @@ export function AppShell({
   currentGuide,
   guideOptions = [],
   currentUser,
-  examDate = null,
+  examCountdown = null,
 }: {
   children: React.ReactNode;
   currentGuide?: { id: string; name: string; icon: string; color: string };
   guideOptions?: Array<{ id: string; name: string; icon: string; color: string }>;
   currentUser?: { name?: string | null; email?: string | null };
-  examDate?: string | null;
+  examCountdown?: { days: number; date: string } | null;
 }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -62,8 +62,6 @@ export function AppShell({
 
 
 
-  const daysToExam = examDate ? Math.ceil((new Date(examDate).getTime() - Date.now()) / 86_400_000) : null;
-  const examLabel = examDate ? new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "America/Sao_Paulo" }).format(new Date(examDate)) : null;
 
   async function handleSignOut() {
     try {
@@ -87,12 +85,12 @@ export function AppShell({
               {links.map((item) => { const Icon = item.icon; const active = isActivePath(pathname, item.href) || (item.href === "/mais" && !links.some((link) => link.href !== "/mais" && isActivePath(pathname, link.href))); return <Link key={item.href} href={item.href} aria-current={active ? "page" : undefined} className={cn("flex min-h-11 items-center gap-3 rounded-control px-3 text-sm transition-colors", active ? "bg-primary/15 font-semibold text-textPrimary" : "text-textSecondary hover:bg-elevated hover:text-textPrimary")}><Icon size={17} />{item.label}</Link>; })}
             </nav>
           </div>
-          {daysToExam !== null && daysToExam >= 0 ? <section className="mx-5 mt-auto rounded-feature bg-[#1b1b23] p-4 text-white dark:border dark:border-white/10 dark:bg-[#1e2040]" aria-label="Contagem regressiva para a prova">
+          {examCountdown ? <section className="mx-5 mt-auto rounded-feature bg-[#1b1b23] p-4 text-white dark:border dark:border-white/10 dark:bg-[#1e2040]" aria-label="Contagem regressiva para a prova">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-[#b3b6ff]">Contagem regressiva</p>
-            <p suppressHydrationWarning className="mt-2 font-[family-name:var(--font-jakarta)] text-3xl font-extrabold tracking-tight">{daysToExam === 0 ? "Hoje" : `${daysToExam} ${daysToExam === 1 ? "dia" : "dias"}`}</p>
-            <p className="mt-1 text-xs text-[#c9c9d6]">até a prova · {examLabel}</p>
+            <p className="mt-2 font-[family-name:var(--font-jakarta)] text-3xl font-extrabold tracking-tight">{examCountdown.days === 0 ? "Hoje" : `${examCountdown.days} ${examCountdown.days === 1 ? "dia" : "dias"}`}</p>
+            <p className="mt-1 text-xs text-[#c9c9d6]">até a prova · {examCountdown.date}</p>
           </section> : null}
-          <div className={cn("border-t p-5", daysToExam !== null && daysToExam >= 0 ? "mt-4" : "mt-auto")}><div className="flex items-center gap-3 rounded-control bg-elevated p-3"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-control bg-primary text-white"><UserCircle2 size={18} /></span><div className="min-w-0 flex-1"><p className="truncate text-xs font-semibold">{userName}</p><p className="truncate text-[10px] text-textSecondary">{userEmail}</p></div><button type="button" onClick={handleSignOut} aria-label="Sair" title="Sair" className="grid w-11 shrink-0 place-items-center rounded-control text-textSecondary hover:text-primary"><LogOut size={16} /></button></div></div>
+          <div className={cn("border-t p-5", examCountdown ? "mt-4" : "mt-auto")}><div className="flex items-center gap-3 rounded-control bg-elevated p-3"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-control bg-primary text-white"><UserCircle2 size={18} /></span><div className="min-w-0 flex-1"><p className="truncate text-xs font-semibold">{userName}</p><p className="truncate text-[10px] text-textSecondary">{userEmail}</p></div><button type="button" onClick={handleSignOut} aria-label="Sair" title="Sair" className="grid w-11 shrink-0 place-items-center rounded-control text-textSecondary hover:text-primary"><LogOut size={16} /></button></div></div>
         </aside>
         <div className="flex min-w-0 flex-col">
           <header className="sticky top-0 z-40 border-b bg-surface/95 px-4 backdrop-blur-md dark:bg-backgroundDark/95 md:px-8">

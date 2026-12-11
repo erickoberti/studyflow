@@ -12,9 +12,14 @@ export default async function ProtectedLayout({ children }: { children: React.Re
   const examDate = state.activeGuide
     ? await prisma.studyGuideSettings.findUnique({ where: { studyGuideId: state.activeGuide.id }, select: { examDate: true } }).then(row => row?.examDate ?? null).catch(() => null)
     : null;
+  const now = new Date();
+  const daysToExam = examDate ? Math.ceil((examDate.getTime() - now.getTime()) / 86_400_000) : null;
+  const examCountdown = examDate && daysToExam !== null && daysToExam >= 0
+    ? { days: daysToExam, date: new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "America/Sao_Paulo" }).format(examDate) }
+    : null;
   return (
     <AppShell
-      examDate={examDate ? examDate.toISOString() : null}
+      examCountdown={examCountdown}
       currentUser={{
         name: user.name,
         email: user.email,
