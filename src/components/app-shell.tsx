@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { signOut, useSession } from "next-auth/react";
 import { clearOfflineAccess } from "@/lib/offline/store";
-import {
+import { CalendarDays,
   ChevronDown,
   BookOpen,
   BookOpenCheck,
@@ -26,6 +26,7 @@ import { selectStudyGuideAction } from "@/app/actions";
 
 const links = [
   { href: "/dashboard", label: "Painel", icon: LayoutDashboard },
+  { href: "/semana", label: "Semana", icon: CalendarDays },
   { href: "/registro", label: "Estudar", icon: BookOpenCheck },
   { href: "/ciclo", label: "Ciclo", icon: Route },
   { href: "/base", label: "Matérias", icon: BookOpen },
@@ -35,7 +36,8 @@ const links = [
   { href: "/mais", label: "Mais recursos", icon: Menu },
 ];
 
-const mobileLinks = [...links.slice(0, 4), { href: "/mais", label: "Mais", icon: Menu }];
+// O celular mantém os mesmos atalhos de antes; a Semana fica no menu lateral e em "Mais".
+const mobileLinks = [...links.filter(link => ["/dashboard", "/registro", "/ciclo", "/base"].includes(link.href)), { href: "/mais", label: "Mais", icon: Menu }];
 
 function isActivePath(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`);
@@ -85,8 +87,8 @@ export function AppShell({
               {links.map((item) => { const Icon = item.icon; const active = isActivePath(pathname, item.href) || (item.href === "/mais" && !links.some((link) => link.href !== "/mais" && isActivePath(pathname, link.href))); return <Link key={item.href} href={item.href} aria-current={active ? "page" : undefined} className={cn("flex min-h-11 items-center gap-3 rounded-control px-3 text-sm transition-colors", active ? "bg-primary/15 font-semibold text-textPrimary" : "text-textSecondary hover:bg-elevated hover:text-textPrimary")}><Icon size={17} />{item.label}</Link>; })}
             </nav>
           </div>
-          {examCountdown ? <section className="mx-5 mt-auto rounded-feature bg-[#1b1b23] p-4 text-white dark:border dark:border-white/10 dark:bg-[#1e2040]" aria-label="Contagem regressiva para a prova">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#b3b6ff]">Contagem regressiva</p>
+          {examCountdown ? <section className="mx-5 mt-auto rounded-feature bg-[#1b1b23] p-4 text-white dark:border dark:border-white/10 dark:bg-[#0f2a22]" aria-label="Contagem regressiva para a prova">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6ee7b7]">Contagem regressiva</p>
             <p className="mt-2 font-[family-name:var(--font-jakarta)] text-3xl font-extrabold tracking-tight">{examCountdown.days === 0 ? "Hoje" : `${examCountdown.days} ${examCountdown.days === 1 ? "dia" : "dias"}`}</p>
             <p className="mt-1 text-xs text-[#c9c9d6]">até a prova · {examCountdown.date}</p>
           </section> : null}
