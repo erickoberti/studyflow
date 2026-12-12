@@ -65,7 +65,7 @@ export default async function WeekPage() {
   const nowGoal = active?.discipline.questionGoal ?? current?.entry.discipline.questionGoal ?? preview[0]?.discipline.questionGoal ?? settings.questionsPerSession;
   const upcoming = preview.slice(1);
 
-  let cursor = 0;
+  const firstFuture = week.length - futureDays;
   const days = week.map((day, index) => {
     const done = (byDay.get(day.date) ?? []).map(session => {
       const discipline = session.disciplineNameSnapshot ?? session.subject?.discipline.name ?? session.cycleEntry?.discipline?.name ?? (session.scope === "GENERAL" ? "Estudo geral" : "Matéria");
@@ -73,8 +73,8 @@ export default async function WeekPage() {
       const details = [session.estimatedMinutes ? `${session.estimatedMinutes} min` : null, session.questions ? `${session.questions} questões` : null, session.questions ? `${Math.round(session.percentage)}%` : null].filter(Boolean).join(", ");
       return { id: session.id, discipline, subject, details };
     });
-    const planned = day.future ? upcoming.slice(cursor, cursor + perDay) : [];
-    if (day.future) cursor += planned.length;
+    const slot = index - firstFuture;
+    const planned = day.future ? upcoming.slice(slot * perDay, (slot + 1) * perDay) : [];
     const totals = done.length ? `${(byDay.get(day.date) ?? []).reduce((sum, session) => sum + session.questions, 0)} questões` : "";
     return { ...day, label: day.today ? `${weekdayNames[index]}, hoje` : weekdayNames[index], done, planned, totals };
   });
