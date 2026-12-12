@@ -6,9 +6,9 @@
   --background: #f7f7f2; --foreground: #1b1b23;
   --surface: #ffffff; --surface-elevated: #f0f0f6;
   --surface-rgb: 255 255 255; --elevated-rgb: 240 240 246;
-  --foreground-rgb: 27 27 35; --primary-rgb: 70 72 212;
-  --navigation-rgb: 70 72 212;
-  --accent: #4648d4;
+  --foreground-rgb: 27 27 35; --primary-rgb: 4 120 87;
+  --navigation-rgb: 4 120 87;
+  --accent: #047857; --on-primary: #ffffff;
   --secondary-rgb: 89 88 101; --success-rgb: 6 117 84;
   --warning-rgb: 146 84 14; --critical-rgb: 180 35 50;
   --text-secondary: #595865; --border: #e6e6ec;
@@ -20,14 +20,17 @@
   --background: #0f1017; --foreground: #f1f1f6;
   --surface: #181a24; --surface-elevated: #242633;
   --surface-rgb: 24 26 36; --elevated-rgb: 36 38 51;
-  --foreground-rgb: 241 241 246; --primary-rgb: 91 94 232;
-  --navigation-rgb: 91 94 232;
-  --accent: #b3b6ff;
+  --foreground-rgb: 241 241 246; --primary-rgb: 52 211 153;
+  --navigation-rgb: 52 211 153;
+  --accent: #6ee7b7; --on-primary: #0f1017;
   --secondary-rgb: 163 163 181; --success-rgb: 52 211 153;
   --warning-rgb: 251 191 36; --critical-rgb: 248 113 113;
   --text-secondary: #a3a3b5; --border: #2a2c3b;
   --track: #262836;
 }
+/* Texto sobre a cor principal: no tema escuro o verde é claro, então o texto fica escuro. */
+.dark :is([class~="bg-primary"], [class~="bg-navigation"])[class~="text-white"],
+.dark :is([class~="bg-primary"], [class~="bg-navigation"]) [class~="text-white"] { color: var(--on-primary); }
 /* Cor por matéria: o componente define --disc (tema claro) e --disc-dark (tema escuro) via disciplineColorStyle(). */
 .sf-disc { --d: var(--disc, rgb(var(--primary-rgb))); }
 .dark .sf-disc { --d: var(--disc-dark, var(--accent)); }
