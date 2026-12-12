@@ -25,3 +25,17 @@ Alterações só de apresentação. Nenhuma regra de ciclo, sessão, sincroniza�
 ## Testes visuais
 
 `e2e/stitch-palette.spec.ts` e `e2e/visual-fidelity.spec.ts` comparam cores exatas do tema escuro antigo. Elas já divergiam da `main` antes desta branch. Atualize os valores esperados se a nova paleta for aprovada.
+
+## Segunda rodada (branch `visual-verde`)
+
+- **Cor da marca verde-esmeralda no lugar do índigo.** Claro: `4 120 87` (#047857). Escuro: `52 211 153` (#34d399), com `--on-primary` escuro para os botões continuarem legíveis.
+- **Paleta das matérias sem roxo.** O violeta virou rosa-salmão, e o fúcsia virou areia.
+- **Nova tela Semana (`/semana`), um planner só de leitura.** Mostra:
+  - as sessões registradas em cada dia da semana;
+  - o estudo atual no dia de hoje;
+  - os próximos estudos do ciclo como sugestão para os dias seguintes, com N por dia, onde N é a meta diária dividida pelas questões por sessão.
+
+  Nada é gravado: o ciclo e as metas não mudam. Ela aparece no menu lateral e em "Mais recursos". A barra do celular não mudou.
+- **Para voltar:**
+  - `visual-v1` guarda a primeira versão do redesign;
+  - `visual-antigo` guarda o visual anterior a ele.

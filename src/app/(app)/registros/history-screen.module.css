@@ -16,7 +16,7 @@
 .screen :global(.history-filter input) { border: 0; background: var(--surface-elevated); height: 40px; font-size: 14px; }
 .screen :global(.history-tabs) { display: flex; align-items: center; gap: 6px; }
 .screen :global(.history-tabs button), .screen :global(.history-tabs a) { padding: 8px 14px; min-height: 32px; font-size: 12px; line-height: 16px; border-radius: 8px; white-space: nowrap; }
-.screen :global(.history-tabs button[aria-pressed=true]) { background: rgb(var(--navigation-rgb)); color: white; font-weight: 600; }
+.screen :global(.history-tabs button[aria-pressed=true]) { background: rgb(var(--navigation-rgb)); color: var(--on-primary); font-weight: 600; }
 .screen :global(.history-days) { display: grid; gap: 40px; }
 .screen :global(.history-day-heading) { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
 .screen :global(.history-day-heading h3) { font-size: 18px; line-height: 28px; font-weight: 700; gap: 12px; }
@@ -48,7 +48,7 @@
 .screen :global(.history-summary > svg) { flex-shrink: 0; box-sizing: content-box; padding: 8px; width: 20px; height: 20px; border-radius: 8px; background: rgb(var(--primary-rgb)/.15); color: var(--accent); }
 .screen :global(.history-summary > div) { flex: 1; }
 .screen :global(.history-summary small) { text-transform: uppercase; font-size: 10px; letter-spacing: .05em; }
-.screen :global(.history-summary a) { display: flex; align-items: center; gap: 8px; flex-shrink: 0; background: rgb(var(--primary-rgb)); color: white; padding: 8px 16px; border-radius: 8px; font-size: 12px; }
+.screen :global(.history-summary a) { display: flex; align-items: center; gap: 8px; flex-shrink: 0; background: rgb(var(--primary-rgb)); color: var(--on-primary); padding: 8px 16px; border-radius: 8px; font-size: 12px; }
 :global(.dark) .metrics article:last-child > span { background: #24364f; color: #b9c7df; }
 @media (min-width: 1500px) { .screen { margin-top: -17px; } }
 @media (max-width: 1100px) {
