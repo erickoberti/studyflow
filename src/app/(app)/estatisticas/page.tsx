@@ -1,3 +1,4 @@
+import { AnswerCounts } from "@/components/answer-counts";
 import Link from "next/link";
 import { Download } from "lucide-react";
 import { requireUser } from "@/lib/auth";
@@ -84,7 +85,7 @@ export default async function EstatisticasPage({ searchParams }: { searchParams:
       <dl className={s.metrics}>
         <div><dt>Questões hoje</dt><dd>{byDay.get(today)?.questions ?? 0}</dd><small>Meta diária de {settings.dailyQuestionsGoal}</small></div>
         <div><dt>Média diária</dt><dd>{numeric(sum(week).questions / 7)}</dd><small>Últimos 7 dias</small></div>
-        <div><dt>Aproveitamento</dt><dd>{percent(total.correct, total.questions)}</dd><small>{numeric(total.correct)} de {numeric(total.questions)} certas</small></div>
+        <div><dt>Aproveitamento</dt><dd>{percent(total.correct, total.questions)}</dd><small><AnswerCounts correct={total.correct} wrong={total.questions - total.correct}/></small></div>
         <div><dt>Tempo total</dt><dd>{hours(total.estimatedMinutes)}</dd><small>{sessions.length} sessões</small></div>
       </dl>
     </section>
@@ -109,7 +110,7 @@ export default async function EstatisticasPage({ searchParams }: { searchParams:
         <h2>Acertos por matéria</h2>
         {[...byDiscipline].sort((a,b) => b[1].questions - a[1].questions).map(([name, row], i) =>
           <div className={s.stat} key={name}>
-            <div><b>{name}</b><small>{row.correct} de {row.questions} certas</small></div>
+            <div><b>{name}</b><small><AnswerCounts correct={row.correct} wrong={row.questions - row.correct}/></small></div>
             {meter(row, target, "var(--g" + i % 5 + ")")}<strong>{percent(row.correct, row.questions)}</strong>
           </div>)}
         <small>{byDiscipline.size ? "Meta de " + target + "% · Sessões vinculadas a matérias" : "Nenhuma sessão vinculada a uma matéria."}</small>
@@ -121,7 +122,7 @@ export default async function EstatisticasPage({ searchParams }: { searchParams:
           <div>
             <Link href={"/cadernos?assunto=" + row.id}>{row.name}</Link>
             <small>{row.discipline} · Peso {row.weight} · {numeric(row.gap)} p.p. abaixo da meta</small>
-            <small>{row.correct} de {row.questions} certas · <Link href={"/erros?assunto=" + row.id}>Meus erros</Link></small>
+            <small><AnswerCounts correct={row.correct} wrong={row.questions - row.correct}/> · <Link href={"/erros?assunto=" + row.id}>Meus erros</Link></small>
           </div>
           <strong>{percent(row.correct, row.questions)}</strong>
         </div>)}

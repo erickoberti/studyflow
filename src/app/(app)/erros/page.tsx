@@ -32,7 +32,7 @@ export default async function ErrorsPage({ searchParams }: { searchParams: Promi
     <PageTitle action={<Jump href="/cadernos">Cadernos</Jump>}>Meus erros</PageTitle>
     {query.assunto && <div className={s.row}><strong>{subject ? subject.discipline.name + " · " + subject.name : "Assunto indisponível neste guia"}</strong><Link href="/erros">Ver todos</Link></div>}
     <section className={s.paper}>
-      <Summary items={[["Questões erradas", stats._sum.wrong ?? 0], ["Sessões com erros", stats._count]]} />
+      <Summary items={[["Questões erradas", <span key="wrong" className="sf-wrong">{stats._sum.wrong ?? 0}</span>], ["Sessões com erros", stats._count]]} />
       <p>O histórico informa quantas questões você errou em cada sessão. Ele não identifica as questões individuais.</p>
     </section>
     <section className={s.paper}>

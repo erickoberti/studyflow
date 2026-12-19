@@ -1,5 +1,6 @@
 "use client";
 
+import { AnswerCounts } from "@/components/answer-counts";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BookOpenCheck, ListChecks, Pencil, Search, ChevronRight, Download, Network, Languages, Cpu, Terminal, Brain } from "lucide-react";
@@ -298,7 +299,7 @@ export function SessionManager({ sessions, cycleEntries, subjects, initialSubjec
                 {subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.disciplineName} / {subject.name}</option>)}
               </select>
             </label> : <div className="rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-xs text-textSecondary dark:text-textSecondary xl:col-span-2">Sem vínculo com matéria ou ciclo.</div>}
-            {hasQuestionResults ? <label className="text-xs font-semibold text-textSecondary">
+            {hasQuestionResults ? <label className="text-xs font-semibold sf-right">
               Certo
               <input
                 type="number"
@@ -309,7 +310,7 @@ export function SessionManager({ sessions, cycleEntries, subjects, initialSubjec
                 className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-surface px-3 text-sm dark:border-primary/30 dark:bg-elevated"
               />
             </label> : null}
-            {hasQuestionResults ? <label className="text-xs font-semibold text-textSecondary">
+            {hasQuestionResults ? <label className="text-xs font-semibold sf-wrong">
               Errado
               <input
                 type="number"
@@ -418,8 +419,8 @@ export function SessionManager({ sessions, cycleEntries, subjects, initialSubjec
                 <small>
                   <time dateTime={item.date} title={formatPtBr(item.date)}>{shortDate(dayKeySaoPaulo(item.date))}</time>
                   {item.scope === "SUBJECT" && " · Avulsa"} · {{CLASS:"Videoaula", READING:"Lei seca", PDF_READING:"PDF/material", REVIEW:"Revisão", QUESTIONS:"Questões"}[item.activityType]}
-                  {" · "}{hours(item.estimatedMinutes)}
-                  {item.questions > 0 && " · " + item.correct + " certas · " + item.wrong + " erradas"}
+                  {item.estimatedMinutes > 0 && " · " + hours(item.estimatedMinutes)}
+                  {item.questions > 0 && <> · <AnswerCounts correct={item.correct} wrong={item.wrong}/></>}
                 </small>
               </div>
               <strong>{percent(item.correct,item.questions)}</strong>
