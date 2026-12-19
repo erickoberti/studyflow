@@ -1,5 +1,6 @@
 "use client";
 
+import { AnswerCounts } from "@/components/answer-counts";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { shiftDayKey, weekdayFromDayKey } from "@/lib/daily-goals";
@@ -57,7 +58,7 @@ export function Week({ today, sessions, goal, daily, active, target, children }:
       <div className={s.row}><h2>Volume por dia</h2><Link href="/metas">Ajustar metas</Link></div>
       <div className={s.volume} role="group" aria-label="Selecionar dia da semana">
         {week.map((value, i) => <button key={value.date} onClick={() => setSelected(i)} aria-pressed={i === selected}
-          aria-label={value.label + " " + shortDate(value.date) + " · " + value.questions + " questões · " + value.correct + " certas"}>
+          aria-label={value.label + " " + shortDate(value.date) + " · " + value.questions + (value.questions === 1 ? " questão" : " questões") + " · " + value.correct + (value.correct === 1 ? " certa" : " certas") + " · " + (value.questions - value.correct) + (value.questions - value.correct === 1 ? " errada" : " erradas")}>
           <b>{value.questions || "–"}</b>
           <span className={s.column} data-empty={!value.questions}>
             <span style={{ height: (value.questions - value.correct) * 100 / max + "%", background: "var(--wrong)" }}/>
@@ -67,12 +68,17 @@ export function Week({ today, sessions, goal, daily, active, target, children }:
         </button>)}
       </div>
       <div className={s.row}>
-        <div className={s.legend}><i/> Certas <i/> Erradas</div>
-        <small>{total.correct} certas · {total.questions - total.correct} erradas · {hours(total.estimatedMinutes)}</small>
+        <div className={s.legend}><span className="sf-right">Certas</span><span className="sf-wrong">Erradas</span></div>
+        <small><AnswerCounts correct={total.correct} wrong={total.questions - total.correct}/>{total.estimatedMinutes > 0 && " · " + hours(total.estimatedMinutes)}</small>
       </div>
       <div className={s.note}>
-        <span>{shortDate(start)} a {shortDate(end)} vs. semana anterior · {percent(previous.correct, previous.questions)} → {percent(total.correct, total.questions)}</span>
-        <b>{delta > 0 ? "+" : ""}{delta} questões · {compare(total, previous)}</b>
+        {previous.questions && total.questions ? <>
+          <span>{shortDate(start)} a {shortDate(end)} vs. semana anterior · {percent(previous.correct, previous.questions)} → {percent(total.correct, total.questions)}</span>
+          <b>{delta > 0 ? "+" : ""}{delta} {Math.abs(delta) === 1 ? "questão" : "questões"} · {compare(total, previous)}</b>
+        </> : <>
+          <span>{shortDate(start)} a {shortDate(end)}</span>
+          <span>{total.questions ? "Sem questões na semana anterior para comparar." : "Sem questões neste período."}</span>
+        </>}
       </div>
     </section>
     <div className={s.pair}>
@@ -82,7 +88,11 @@ export function Week({ today, sessions, goal, daily, active, target, children }:
           <span className={s.badge}>{day.questions ? percent(day.correct, day.questions) + " de acerto" : day.items.length ? hours(day.estimatedMinutes) : !planned ? "Descanso" : day.date > today ? "Previsto" : "Sem registro"}</span>
         </div>
         {day.items.map(item => <div key={item.id} className={s.item}>
-          <div><b>{item.name}</b><small>{hours(item.estimatedMinutes)}{item.questions ? " · " + item.correct + " certas · " + (item.questions - item.correct) + " erradas" : ""}</small></div>
+          <div><b>{item.name}</b><small>
+            {item.estimatedMinutes > 0 && hours(item.estimatedMinutes)}
+            {item.estimatedMinutes > 0 && item.questions > 0 && " · "}
+            {item.questions > 0 && <AnswerCounts correct={item.correct} wrong={item.questions - item.correct}/>}
+          </small></div>
           <strong>{percent(item.correct, item.questions)}</strong>
         </div>)}
         {!day.items.length && <p>{day.date > today ? planned ? "Dia de estudo planejado. Siga a ordem do ciclo." : "Dia livre." : "Sem sessões registradas."}</p>}

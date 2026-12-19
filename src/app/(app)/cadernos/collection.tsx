@@ -1,5 +1,6 @@
 "use client";
 
+import { AnswerCounts } from "@/components/answer-counts";
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ChevronRight, Search } from "lucide-react";
@@ -44,7 +45,7 @@ export function Collection({ books, selected }: { books: Book[]; selected: strin
           <b>{b.questions ? Math.round(100 * b.correct / b.questions) + "%" : "—"}</b><ChevronRight size={16} />
         </button>
         <div hidden={open !== b.id} id={"book-" + b.id} className={styles.details}>
-          <p>{b.correct} certas · {b.wrong} erradas</p>
+          <p><AnswerCounts correct={b.correct} wrong={b.wrong}/></p>
           {b.references}
           <div><Link href={`/registros?assunto=${b.id}`}>Ver histórico</Link>
             <Link href={`/erros?assunto=${b.id}`}>Ver erros</Link></div>

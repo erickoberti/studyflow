@@ -199,14 +199,12 @@
 :root {
   --round: 14px;
   --danger: #a63842;
-  --right: #396a9b;
-  --wrong: #b3533e;
+  --right: rgb(var(--success-rgb));
+  --wrong: rgb(var(--critical-rgb));
   --sun: #cf8265;
 }
 :root.dark {
   --danger: #ff9997;
-  --right: #9cc7f7;
-  --wrong: #ffab91;
   --sun: #db9273;
 }
 :root[data-palette="3"] {
@@ -283,6 +281,10 @@
   --warning-rgb: 251 191 36;
   --critical-rgb: 255 153 151;
 }
+.sf-right { color: var(--right); }
+.sf-wrong { color: var(--wrong); }
+span:is(.sf-right, .sf-wrong) { font-weight: 600; white-space: nowrap; }
+
 @layer components {
   .sf-surface { @apply rounded-card bg-surface; }
   .sf-chip { @apply inline-flex items-center gap-1.5 rounded-control bg-elevated px-2.5 py-1 text-xs font-medium; }

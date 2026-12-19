@@ -215,7 +215,7 @@ export function OfflineSessionManager() {
                 ))}
               </select>
             </label> : null}
-            {hasQuestions ? <label className="text-sm font-semibold">
+            {hasQuestions ? <label className="text-sm font-semibold sf-right">
               Acertos
               <input
                 type="number"
@@ -226,7 +226,7 @@ export function OfflineSessionManager() {
                 className="mt-1.5 h-11 w-full rounded-2xl border border-slate-300 bg-surface px-3 dark:border-white/10 dark:bg-elevated"
               />
             </label> : null}
-            {hasQuestions ? <label className="text-sm font-semibold">
+            {hasQuestions ? <label className="text-sm font-semibold sf-wrong">
               Erros
               <input
                 type="number"

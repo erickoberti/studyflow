@@ -37,8 +37,9 @@
 .stat { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) 56px }
 .stat strong { text-align:right }
 .legend { display:flex; align-items:center; gap:6px; font-size:13px; color:var(--minor) }
-.legend i { display:block; background:var(--right); height:10px; width:10px; border-radius:3px }
-.legend i + i { margin-left:8px; background:var(--wrong) }
+.legend span { display:inline-flex; align-items:center; gap:6px }
+.legend span::before { content:""; background:currentColor; height:10px; width:10px; border-radius:3px }
+.legend span + span { margin-left:8px }
 .volume, .activity { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:5px; text-align:center; color:var(--minor); font-size:13px }
 .volume button { display:grid; grid-template-rows:auto 130px auto; gap:6px; border-radius:12px; align-items:end; padding:8px 0; border:1px solid transparent }
 .volume button:hover, .plot button:hover, .volume button[aria-pressed=true] { background:var(--wash); color:var(--brand) }
