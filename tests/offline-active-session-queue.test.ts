@@ -67,6 +67,80 @@ test("registro manual inicia pausado sem exigir cronômetro", async () => {
   assert.equal(started.session.accumulatedSeconds, 0);
 });
 
+for (const status of ["ACTIVE", "PAUSED"] as const) {
+  test(`início manual de ciclo não substitui cronômetro ${status} nem cria operação pendente`, async () => {
+    const state = { operations: new Map(), sessions: new Map() };
+    const storage = new MemoryOfflineSessionQueue(state);
+    const owner = { userId: "user-1", studyGuideId: "guide-1" };
+    const started = await startOfflineActiveSession({ ...base, ...owner }, storage);
+    if (status === "PAUSED") {
+      await queueOfflineSessionOperation({ ...owner, session: started.session, type: "PAUSE_SESSION", now: "2026-07-25T10:02:00.000Z" }, storage);
+    }
+    const before = await storage.getSession(owner.userId, owner.studyGuideId);
+    const operations = await storage.getOperations(owner.userId, owner.studyGuideId);
+    const reopened = new MemoryOfflineSessionQueue(state);
+    assert.equal(before?.status, status);
+    await assert.rejects(startOfflineActiveSession({ ...base, ...owner, timerRunning: false }, reopened), /sessão ativa ou pausada/);
+    await assert.rejects(startOfflineActiveSession({ ...base, ...owner, operationId: started.operation.operationId }, reopened), /sessão ativa ou pausada/);
+    assert.deepEqual(await reopened.getSession(owner.userId, owner.studyGuideId), before);
+    assert.deepEqual(await reopened.getOperations(owner.userId, owner.studyGuideId), operations);
+  });
+}
+
+test("inícios simultâneos em duas instâncias preservam somente a primeira sessão do guia", async () => {
+  const state = { operations: new Map(), sessions: new Map() };
+  const input = { ...base, userId: "u1", studyGuideId: "g1" };
+  const storage = new MemoryOfflineSessionQueue(state);
+  const results = await Promise.allSettled([
+    startOfflineActiveSession({ ...input, operationId: "first" }, storage),
+    startOfflineActiveSession({ ...input, operationId: "second" }, new MemoryOfflineSessionQueue(state)),
+  ]);
+  assert.deepEqual(results.map(item => item.status), ["fulfilled", "rejected"]);
+  assert.equal((await storage.getSession("u1", "g1"))?.localSessionId, "offline-first");
+  assert.deepEqual((await storage.getOperations("u1", "g1")).map(item => item.operationId), ["first"]);
+  await startOfflineActiveSession({ ...input, studyGuideId: "g2" }, storage);
+  await startOfflineActiveSession({ ...input, userId: "u2" }, storage);
+});
+
+test("sessões canceladas ou finalizadas liberam o próximo início", async () => {
+  const storage = new MemoryOfflineSessionQueue();
+  const owner = { userId: "u1", studyGuideId: "g1" };
+  const input = { ...base, ...owner };
+  let current = await startOfflineActiveSession(input, storage);
+  for (const type of ["CANCEL_SESSION", "FINISH_SESSION"] as const) {
+    const previous = await queueOfflineSessionOperation({ ...owner, type, session: current.session }, storage);
+    current = await startOfflineActiveSession(input, storage);
+    assert.notEqual(current.session.localSessionId, previous.session.localSessionId);
+    assert.equal((await storage.getSession("u1", "g1"))?.status, "ACTIVE");
+  }
+});
+
+test("avulsas preservam o cronômetro ativo e pausado, inclusive após reabrir a fila", async () => {
+  const state = { operations: new Map(), sessions: new Map() };
+  const storage = new MemoryOfflineSessionQueue(state);
+  const owner = { userId: "user-1", studyGuideId: "guide-1" };
+  const start = await startOfflineActiveSession({ ...base, ...owner }, storage);
+  const manual = { ...base, ...owner, mode: "AVULSO" as const, cycleEntryId: null, pausedAt: null,
+    finishedAt: "2026-07-25T10:10:00.000Z", accumulatedSeconds: 600 };
+  await createStandaloneOfflineSession(manual, storage);
+  assert.deepEqual(await storage.getSession("user-1", "guide-1"), start.session);
+  const pause = await queueOfflineSessionOperation({ ...owner, session: start.session, type: "PAUSE_SESSION", now: "2026-07-25T10:02:00.000Z" }, storage);
+  const second = await createStandaloneOfflineSession(manual, storage);
+  const reopened = new MemoryOfflineSessionQueue(state);
+  const saved = await reopened.getSession("user-1", "guide-1");
+  assert.ok(saved);
+  assert.deepEqual(saved, pause.session);
+  assert.equal(saved.accumulatedSeconds, 120);
+  assert.equal(saved.status, "PAUSED");
+  const resumed = await queueOfflineSessionOperation({ ...owner, session: saved, type: "RESUME_SESSION", now: "2026-07-25T10:15:00.000Z" }, reopened);
+  assert.equal(resumed.operation.dependsOnOperationId, pause.operation.operationId);
+  assert.equal(resumed.session.localSessionId, start.session.localSessionId);
+  assert.equal(resumed.session.accumulatedSeconds, 120);
+  const records = (await reopened.getOperations("user-1", "guide-1")).filter((item) => item.type === "CREATE_STANDALONE_SESSION");
+  assert.equal(records.length, 2);
+  assert.equal(records.find((item) => item.operationId === second.operation.operationId)?.payload.accumulatedSeconds, 600);
+});
+
 test("operationId repetido sobrescreve sem duplicar a fila", async () => {
   const storage = new MemoryOfflineSessionQueue();
   const operation = createOfflineSessionOperation({ operationId: "fixed-operation", userId: "user-1", studyGuideId: "guide-1", type: "START_SESSION", payload: base });
@@ -102,9 +176,12 @@ test("revisão geral offline não exige matéria nem posição de ciclo", async 
 test("finalização offline não avança cursor local nem duplica a posição", async () => {
   const storage = new MemoryOfflineSessionQueue();
   const started = await startOfflineActiveSession({ userId: "user-1", studyGuideId: "guide-1", mode: "CYCLE", disciplineId: "discipline-1", subjectId: "subject-1", cycleEntryId: "entry-1", disciplineName: "Desenvolvimento", subjectName: "APIs", startedAt: base.startedAt }, storage);
-  await queueOfflineSessionOperation({ userId: "user-1", studyGuideId: "guide-1", type: "FINISH_SESSION", session: { ...started.session, accumulatedSeconds: 1200, questions: 10, correct: 8, wrong: 2, difficulty: "Fácil" }, now: "2026-07-25T10:20:00.000Z" }, storage);
+  await queueOfflineSessionOperation({ userId: "user-1", studyGuideId: "guide-1", type: "FINISH_SESSION", session: { ...started.session, studyDay: "2026-07-24", accumulatedSeconds: 1200, questions: 10, correct: 8, wrong: 2, difficulty: "Fácil" }, now: "2026-07-25T10:20:00.000Z" }, storage);
   const operations = await storage.getOperations("user-1", "guide-1");
   assert.deepEqual(operations.map((item) => item.type), ["START_SESSION", "FINISH_SESSION"]);
+  assert.equal(operations[1].payload.studyDay, "2026-07-24");
+  assert.equal(operations[1].payload.date, "2026-07-24T15:00:00.000Z");
+  assert.equal(operations[1].payload.finishedAt, "2026-07-25T10:20:00.000Z");
   assert.equal(operations[1].dependsOnOperationId, operations[0].operationId);
   assert.ok(operations.every((item) => item.payload.cycleEntryId === "entry-1"));
   assert.equal(Object.hasOwn(operations[1].payload, "currentOrderIndex"), false);

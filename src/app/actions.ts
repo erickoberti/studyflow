@@ -461,6 +461,37 @@ export async function updateSubject(formData: FormData) {
   }
 }
 
+// A confirmação se refere ao guia exibido naquela aba. Serialize as exclusões
+// por conta e impeça novas referências ao guia entre a checagem e a remoção.
+async function withRemovalGuard(
+  userId: string,
+  guideId: string,
+  remove: (tx: Prisma.TransactionClient) => Promise<void>,
+  expectedActiveId: string = guideId,
+) {
+  const blocked = await prisma.$transaction(async (tx) => {
+    const [owner] = await tx.$queryRaw<{ activeStudyGuideId: string | null }[]>`
+      SELECT "activeStudyGuideId" FROM "User" WHERE "id" = ${userId} FOR UPDATE
+    `;
+    if (!expectedActiveId || owner?.activeStudyGuideId !== expectedActiveId) return "guia";
+    const [target] = await tx.$queryRaw<{ id: string }[]>`
+      SELECT "id" FROM "StudyGuide" WHERE "id" = ${guideId} AND "userId" = ${userId} FOR UPDATE
+    `;
+    if (!target) return "guia";
+    const session = await tx.activeStudySession.findFirst({
+      where: {
+        userId, studyGuideId: guideId,
+        status: { in: [ActiveStudySessionStatus.ACTIVE, ActiveStudySessionStatus.PAUSED, ActiveStudySessionStatus.FINISHING] },
+      },
+      select: { id: true },
+    });
+    if (session) return "sessao";
+    await remove(tx);
+    return null;
+  });
+  if (blocked) redirect("/guias?bloqueio=" + blocked);
+}
+
 export async function deleteSubjectAction(formData: FormData) {
   const user = await requireUser();
   const guide = await requireActiveStudyGuide(user.id);
@@ -474,7 +505,7 @@ export async function deleteSubjectAction(formData: FormData) {
   });
   if (!subject) return;
 
-  await prisma.$transaction(async (tx) => {
+  await withRemovalGuard(user.id, guide.id, async (tx) => {
     await tx.subject.delete({
       where: { id: subject.id },
     });
@@ -487,12 +518,13 @@ export async function deleteSubjectAction(formData: FormData) {
   revalidatePath("/guias");
 }
 
-export async function deleteAllSubjectsAction() {
+export async function deleteAllSubjectsAction(formData: FormData) {
   const user = await requireUser();
   const guide = await requireActiveStudyGuide(user.id);
+  if (formData.get("studyGuideId") !== guide.id) redirect("/guias?bloqueio=guia");
   if (await getCycleProgram(user.id, guide.id)) redirect("/ciclo/configuracao");
 
-  await prisma.$transaction(async (tx) => {
+  await withRemovalGuard(user.id, guide.id, async (tx) => {
     await tx.subject.deleteMany({
       where: { userId: user.id, studyGuideId: guide.id },
     });
@@ -643,17 +675,7 @@ export async function deleteCycleEntry(formData: FormData) {
   const entry = await prisma.cycleEntry.findFirst({ where: { id: entryId, userId: user.id, studyGuideId: guide.id } });
   if (!entry) return;
 
-  const openSession = await prisma.activeStudySession.findFirst({
-    where: {
-      userId: user.id,
-      studyGuideId: guide.id,
-      status: { in: [ActiveStudySessionStatus.ACTIVE, ActiveStudySessionStatus.PAUSED, ActiveStudySessionStatus.FINISHING] },
-    },
-    select: { id: true },
-  });
-  if (openSession) redirect("/ciclo?ajuste=sessao-ativa");
-
-  await prisma.$transaction(async (tx) => {
+  await withRemovalGuard(user.id, guide.id, async (tx) => {
     if (entry.subjectId) {
       await tx.studySession.updateMany({
         where: { cycleEntryId: entry.id, userId: user.id, studyGuideId: guide.id, subjectId: null },
@@ -745,22 +767,13 @@ export async function setCyclePosition(formData: FormData) {
   redirect("/ciclo?ajuste=ok");
 }
 
-export async function deleteAllCycleEntries() {
+export async function deleteAllCycleEntries(formData: FormData) {
   const user = await requireUser();
   const guide = await requireActiveStudyGuide(user.id);
+  if (formData.get("studyGuideId") !== guide.id) redirect("/guias?bloqueio=guia");
   if (await getCycleProgram(user.id, guide.id)) redirect("/ciclo/configuracao");
 
-  const openSession = await prisma.activeStudySession.findFirst({
-    where: {
-      userId: user.id,
-      studyGuideId: guide.id,
-      status: { in: [ActiveStudySessionStatus.ACTIVE, ActiveStudySessionStatus.PAUSED, ActiveStudySessionStatus.FINISHING] },
-    },
-    select: { id: true },
-  });
-  if (openSession) redirect("/ciclo?ajuste=sessao-ativa");
-
-  await prisma.$transaction(async (tx) => {
+  await withRemovalGuard(user.id, guide.id, async (tx) => {
     const entries = await tx.cycleEntry.findMany({
       where: { userId: user.id, studyGuideId: guide.id, subjectId: { not: null } },
       select: { id: true, subjectId: true },
@@ -913,7 +926,9 @@ export async function updateStudyGuideAction(formData: FormData) {
 export async function resetStudyGuideAction(formData: FormData) {
   const user = await requireUser();
   const activeGuide = await requireActiveStudyGuide(user.id);
-  const studyGuideId = String(formData.get("studyGuideId") ?? activeGuide.id);
+  const studyGuideId = String(formData.get("studyGuideId") ?? "");
+  if (studyGuideId !== activeGuide.id) redirect("/guias?bloqueio=guia");
+  if (await getCycleProgram(user.id, studyGuideId)) redirect("/ciclo/configuracao");
 
   const guide = await prisma.studyGuide.findFirst({
     where: { id: studyGuideId, userId: user.id },
@@ -922,7 +937,7 @@ export async function resetStudyGuideAction(formData: FormData) {
 
   if (!guide) return;
 
-  await prisma.$transaction(async (tx) => {
+  await withRemovalGuard(user.id, guide.id, async (tx) => {
     await tx.studySession.deleteMany({
       where: { userId: user.id, studyGuideId: guide.id },
     });
@@ -950,31 +965,22 @@ export async function deleteStudyGuideAction(formData: FormData) {
   const guideId = String(formData.get("studyGuideId") ?? "");
   if (!guideId) return;
 
-  const guides = await prisma.studyGuide.findMany({
-    where: { userId: user.id },
-    orderBy: { createdAt: "asc" },
-    select: { id: true },
-  });
-
-  if (guides.length <= 1) return;
-
-  const target = guides.find((guide) => guide.id === guideId);
-  if (!target) return;
-
-  const fallbackGuide = guides.find((guide) => guide.id !== guideId);
-
-  await prisma.$transaction(async (tx) => {
-    if (fallbackGuide) {
+  const expectedActiveId = String(formData.get("expectedActiveId") ?? "");
+  await withRemovalGuard(user.id, guideId, async (tx) => {
+    const fallback = await tx.studyGuide.findFirst({
+      where: { userId: user.id, id: { not: guideId } },
+      orderBy: { createdAt: "asc" },
+      select: { id: true },
+    });
+    if (!fallback) return;
+    if (expectedActiveId === guideId) {
       await tx.user.update({
         where: { id: user.id },
-        data: { activeStudyGuideId: fallbackGuide.id },
+        data: { activeStudyGuideId: fallback.id },
       });
     }
-
-    await tx.studyGuide.delete({
-      where: { id: guideId },
-    });
-  });
+    await tx.studyGuide.delete({ where: { id: guideId } });
+  }, expectedActiveId);
 
   revalidatePath("/guias");
   revalidatePath("/dashboard");
@@ -1057,7 +1063,7 @@ export async function deleteGuideDisciplineAction(formData: FormData) {
   });
   if (!discipline) return;
 
-  await prisma.$transaction(async (tx) => {
+  await withRemovalGuard(user.id, guide.id, async (tx) => {
     await tx.discipline.delete({
       where: { id: discipline.id },
     });
@@ -1070,12 +1076,13 @@ export async function deleteGuideDisciplineAction(formData: FormData) {
   revalidatePath("/ciclo");
 }
 
-export async function deleteAllGuideDisciplinesAction() {
+export async function deleteAllGuideDisciplinesAction(formData: FormData) {
   const user = await requireUser();
   const guide = await requireActiveStudyGuide(user.id);
+  if (formData.get("studyGuideId") !== guide.id) redirect("/guias?bloqueio=guia");
   if (await getCycleProgram(user.id, guide.id)) redirect("/ciclo/configuracao");
 
-  await prisma.$transaction(async (tx) => {
+  await withRemovalGuard(user.id, guide.id, async (tx) => {
     await tx.discipline.deleteMany({
       where: { userId: user.id, studyGuideId: guide.id },
     });

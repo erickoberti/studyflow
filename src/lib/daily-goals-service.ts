@@ -34,7 +34,7 @@ export async function getDailyGoalsData(userId: string, studyGuideId: string, no
   const [sessions, reviews, activeSessions, mockExams, manualGoals, checks, reflection, guideSettings, reviewsDue] = await Promise.all([
     prisma.studySession.findMany({ where: { userId, studyGuideId }, select: { date: true, estimatedMinutes: true, correct: true, wrong: true, cyclePosition: true } }),
     prisma.reviewSchedule.findMany({ where: { userId, studyGuideId, status: "COMPLETED" }, select: { subjectId: true, completedAt: true } }),
-    prisma.activeStudySession.findMany({ where: { userId, studyGuideId, status: { not: "CANCELLED" } }, select: { startedAt: true } }),
+    prisma.activeStudySession.findMany({ where: { userId, studyGuideId, status: { not: "CANCELLED" } }, select: { startedAt: true, completedSession: { select: { date: true } } } }),
     prisma.mockExam.findMany({ where: { userId, studyGuideId }, select: { takenAt: true, durationMinutes: true, totalQuestions: true } }),
     prisma.manualDailyGoal.findMany({ where: { userId, studyGuideId, active: true }, orderBy: { createdAt: "asc" } }),
     prisma.manualDailyGoalCheck.findMany({ where: { userId, studyGuideId, dayKey: { lte: todayKey } } }),
@@ -64,7 +64,10 @@ export async function getDailyGoalsData(userId: string, studyGuideId: string, no
     sourceFor(dayKey).reviews += 1;
   }
   for (const active of activeSessions) {
-    const source = sourceFor(dayKeyInTimeZone(active.startedAt, settings.timeZone));
+    const startDay = dayKeyInTimeZone(active.startedAt, settings.timeZone);
+    // A late entry has no measured start time on the day it was studied.
+    if (active.completedSession && dayKeyInTimeZone(active.completedSession.date, settings.timeZone) < startDay) continue;
+    const source = sourceFor(startDay);
     if (!source.firstStudyAt || active.startedAt < source.firstStudyAt) source.firstStudyAt = active.startedAt;
   }
   for (const exam of mockExams) {

@@ -72,20 +72,20 @@ test("falha preserva o formulário e sucesso limpa todos os resultados", async (
   await page.getByLabel("Data do estudo").fill("2026-07-20");
   await page.getByLabel("Horário do estudo").fill("10:30");
   await page.getByLabel("Duração em minutos").fill("20");
-  await page.getByLabel("Acertos").fill("8");
-  await page.getByLabel("Erros").fill("2");
+  await page.getByLabel("Certo").fill("8");
+  await page.getByLabel("Errado").fill("2");
   await page.getByRole("button", { name: "Difícil" }).click();
   await page.getByLabel("Observação").fill("Revisar o assunto");
   await page.getByRole("button", { name: "Salvar estudo avulso" }).click();
   await expect(page.locator("#main-content").getByText("Falha temporária simulada", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("Acertos")).toHaveValue("8");
-  await expect(page.getByLabel("Erros")).toHaveValue("2");
+  await expect(page.getByLabel("Certo")).toHaveValue("8");
+  await expect(page.getByLabel("Errado")).toHaveValue("2");
   await expect(page.getByLabel("Assunto", { exact: true })).toHaveValue(selected.selectedSubjectId);
 
   await page.getByRole("button", { name: "Salvar estudo avulso" }).click();
   await expect(page.locator("#main-content").getByText("Estudo avulso salvo. O ciclo permaneceu na mesma posição.", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("Acertos")).toHaveValue("");
-  await expect(page.getByLabel("Erros")).toHaveValue("");
+  await expect(page.getByLabel("Certo")).toHaveValue("");
+  await expect(page.getByLabel("Errado")).toHaveValue("");
   await expect(page.getByTestId("standalone-total")).toHaveText("0");
   await expect(page.getByTestId("standalone-percentage")).toHaveText("—");
   await expect(page.getByLabel("Observação")).toHaveValue("");

@@ -1,9 +1,14 @@
+import { Entry, Jump, Meter, PageTitle, PanelTitle } from "@/components/horizon-resources";
+import ui from "@/components/horizon-resources.module.css";
+import { getStudyGuideSettings } from "@/lib/study-guide-settings";
+import { dayKeyInTimeZone } from "@/lib/daily-goals";
+import { prisma } from "@/lib/prisma";
 import shell from "@/components/official-shell.module.css";
 import visual from "@/components/resource-screens.module.css";
-import { ArrowDownRight, ArrowUpRight, MessageSquareText, Minus, Settings2 } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, MessageSquareText, Minus } from "lucide-react";
 import { statusLabel } from "@/components/daily-goals-card";
 import { WeeklyTimePlan } from "@/components/weekly-study-time";
-import { GoalSettingsForm, ReflectionForm } from "@/components/goal-forms";
+import { GoalSettingsButton, GoalSettingsForm, ReflectionForm } from "@/components/goal-forms";
 import { requireUser } from "@/lib/auth";
 import { getDailyGoalsData } from "@/lib/daily-goals-service";
 import { requireActiveStudyGuide } from "@/lib/study-guide";
@@ -14,40 +19,61 @@ export default async function GoalsPage() {
   const data = await getDailyGoalsData(user.id, guide.id);
   const RhythmIcon = data.rhythm.direction === "increasing" ? ArrowUpRight : data.rhythm.direction === "decreasing" ? ArrowDownRight : Minus;
   const rhythmLabel = data.rhythm.direction === "increasing" ? "Ritmo aumentando" : data.rhythm.direction === "decreasing" ? "Ritmo diminuindo" : "Ritmo estável";
-  const minutesRemaining = Math.max(0, data.plan.dailyMinutes - data.today.minutes);
-  const minutesPercentage = data.plan.dailyMinutes > 0 ? Math.min(100, Math.round((data.today.minutes / data.plan.dailyMinutes) * 100)) : 100;
+  const weekStart = data.studyTime.days[0].date;
+  const [settings, sessions] = await Promise.all([
+    getStudyGuideSettings(user.id, guide.id),
+    prisma.studySession.findMany({
+      where: { userId: user.id, studyGuideId: guide.id, date: { gte: new Date(Date.parse(weekStart) - 86400000) } },
+      select: { date: true, correct: true },
+    }),
+  ]);
+  const correct = sessions.reduce((sum, session) => {
+    const day = dayKeyInTimeZone(session.date, data.settings.timeZone);
+    return day >= weekStart && day <= data.today.dayKey ? sum + session.correct : sum;
+  }, 0);
+  const date = new Date(data.today.dayKey).toLocaleDateString("pt-BR", { weekday:"long", day:"numeric", month:"long", timeZone:"UTC" });
+  const { today, plan } = data;
 
-  return <div className={`${shell.screen} ${visual.page} ${visual.goals} space-y-5`}>
-    <header>
-      <p className="text-xs font-semibold uppercase tracking-wider text-textSecondary dark:text-textSecondary">Plano pessoal · {guide.name}</p>
-      <h1 className="mt-1 text-3xl font-bold tracking-tight">Minhas metas</h1>
-      <p className="mt-1 max-w-2xl text-sm text-textSecondary dark:text-textSecondary">Configure sua rotina e acompanhe o cumprimento do plano.</p>
-    </header>
-
-    <WeeklyTimePlan week={data.studyTime} />
-
-    <details id="ajustar-plano" className="group scroll-mt-24 rounded-card border border-slate-200 bg-surface dark:border-white/5 dark:bg-panelDark">
-      <summary className="flex min-h-16 cursor-pointer list-none items-center justify-between gap-4 p-4 sm:p-5"><span className="flex items-center gap-3"><Settings2 className="shrink-0 text-primary" /><span><span className="block text-base font-semibold">Ajustar meu plano</span><span className="mt-0.5 block text-xs font-normal text-textSecondary dark:text-textSecondary">Dias de estudo, tempo diário, questões e data da prova</span></span></span><span className="text-sm font-semibold text-primary group-open:hidden dark:text-primarySoft">Abrir</span><span className="hidden text-sm font-semibold text-primary group-open:inline dark:text-primarySoft">Fechar</span></summary>
-      <div className="border-t border-slate-200 p-4 dark:border-white/5 sm:p-5"><GoalSettingsForm data={data} /></div>
-    </details>
-
-    <section aria-label="Evolução do plano" className="grid gap-4 xl:grid-cols-[1.4fr_1fr]">
-      <article aria-labelledby="current-goal-title" className="rounded-card border border-slate-200 bg-surface p-4 dark:border-white/5 dark:bg-panelDark sm:p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-wider text-textSecondary dark:text-textSecondary">Hoje · meta diária</p><h2 id="current-goal-title" className="mt-1 text-lg font-semibold">Tempo de estudo</h2></div><span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-textSecondary dark:bg-elevated dark:text-slate-200">{statusLabel[data.today.status]}</span></div>
-        <div className="mt-3 flex flex-wrap items-baseline gap-x-4 gap-y-1"><p className="text-2xl font-semibold">{data.today.plannedRest ? "Descanso" : `${data.plan.dailyMinutes} min`}</p><p className="text-sm text-textSecondary dark:text-textSecondary">{data.today.minutes} min realizados · {data.today.plannedRest ? "descanso planejado" : minutesRemaining ? `${minutesRemaining} min restantes` : "meta concluída"}</p></div>
-        {!data.today.plannedRest && <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-elevated" role="progressbar" aria-label="Progresso da meta diária" aria-valuemin={0} aria-valuemax={100} aria-valuenow={minutesPercentage}><div className="h-full rounded-full bg-primary" style={{ width: `${minutesPercentage}%` }} /></div>}
-        <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2 border-t border-slate-100 pt-3 text-sm dark:border-white/5"><p><span className="text-textSecondary dark:text-textSecondary">Questões nesta semana:</span> <strong>{data.plan.questionsThisWeek}{data.plan.weeklyQuestions > 0 ? ` / ${data.plan.weeklyQuestions}` : " realizadas"}</strong></p><p><span className="text-textSecondary dark:text-textSecondary">Revisões disponíveis:</span> <strong>{data.plan.reviewsDue}</strong></p></div>
-      </article>
-
-      <article className="rounded-card border border-slate-200 bg-surface p-4 dark:border-white/5 dark:bg-panelDark sm:p-5">
-        <div className="flex items-center gap-2"><RhythmIcon size={20} className="text-primary" /><div><h2 className="text-lg font-semibold">Seu ritmo</h2><p className="text-sm font-medium">{rhythmLabel}</p></div></div>
-        <p className="mt-3 text-sm leading-relaxed text-textSecondary dark:text-textSecondary">{data.rhythm.reason}</p>
-      </article>
+  return <div className={`${shell.screen} ${visual.page} ${visual.goals} ${ui.screen} ${ui.stack}`}>
+    <PageTitle action={<GoalSettingsButton />}>Metas</PageTitle>
+    <section className={ui.panel}>
+      <PanelTitle action={<Jump href="/semana">Semana</Jump>}>{date[0].toUpperCase() + date.slice(1)}</PanelTitle>
+      <Goal title="Questões hoje" value={today.questions} max={today.plannedRest ? 0 : settings.dailyQuestionsGoal} unit="questões" />
+      <Goal title="Questões na semana" value={plan.questionsThisWeek} max={plan.weeklyQuestions} unit="questões" />
+      {plan.questionsThisWeek ? <Goal title="Acerto semanal" value={Math.round(correct * 100 / plan.questionsThisWeek)} max={settings.targetPercentage} unit="%" />
+        : <p className={ui.caption + " mt-4"}>Meta de acerto de {settings.targetPercentage}%</p>}
+      <Goal title="Tempo de estudo hoje" value={today.minutes} max={today.plannedRest ? 0 : plan.dailyMinutes} unit="min" />
     </section>
-
-    <details className="group rounded-3xl border border-slate-200 bg-surface dark:border-white/5 dark:bg-panelDark">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-4 p-5 sm:p-6"><span className="flex items-center gap-3"><MessageSquareText className="text-primary" /><span><span className="block font-semibold">Nota rápida do dia <span className="font-normal text-textSecondary">(opcional)</span></span><span className="mt-0.5 block text-xs font-normal text-textSecondary">Use somente quando houver algo útil para lembrar amanhã</span></span></span><span className="text-sm font-semibold text-primary group-open:hidden">Adicionar</span><span className="hidden text-sm font-semibold text-primary group-open:inline">Fechar</span></summary>
-      <div className="border-t border-slate-200 p-5 dark:border-white/5 sm:p-6"><ReflectionForm data={data} /></div>
+    <section className={ui.panel + " " + ui.stack}>
+      <PanelTitle action={<Jump href="/configuracoes#preferencias">Metas de questões</Jump>}>Dias de estudo</PanelTitle>
+      <div className={ui.days}>{data.studyTime.days.map((day, index) => <span key={day.date} data-active={day.plannedMinutes !== null}
+        title={day.plannedMinutes === null ? "Descanso" : day.plannedMinutes + " min"}>{["Seg","Ter","Qua","Qui","Sex","Sáb","Dom"][index]}</span>)}</div>
+      <p className={ui.caption}>{data.settings.activeWeekdays.length} dias de estudo · {statusLabel[today.status]} hoje · {plan.reviewsDue} revisões disponíveis</p>
+    </section>
+    <details id="ajustar-plano" className={ui.panel + " scroll-mt-28"}>
+      <summary className="font-semibold">Ajustar meu plano</summary>
+      <div className="pt-4"><GoalSettingsForm data={data} /></div>
     </details>
+    <details className={ui.panel}>
+      <summary className={ui.heading}><span className={ui.actions}><MessageSquareText size={16}/><strong>Nota do dia</strong></span><span className={ui.link}>{data.reflection ? "Editar" : "Adicionar"}</span></summary>
+      <div className="pt-4"><ReflectionForm data={data} /></div>
+    </details>
+    <WeeklyTimePlan week={data.studyTime} />
+    <section className={ui.panel + " " + ui.index}>
+      <PanelTitle>Seu ritmo</PanelTitle>
+      <Entry title={rhythmLabel} icon={RhythmIcon} detail={data.rhythm.reason} />
+    </section>
+  </div>;
+}
+
+function Goal({ title, value, max, unit }: { title: string; value: number; max: number; unit: string }) {
+  const suffix = unit === "%" ? "%" : unit === "min" ? " min" : "";
+  return <div className={ui.goal}>
+    <div className={ui.heading}>
+      <strong>{title}</strong>
+      <span>{value}{suffix}{max > 0 && <span className="text-[var(--minor)]"> de {max}{suffix}</span>}</span>
+    </div>
+    {max > 0 && <Meter label={title} value={value} max={max}/>}
+    <p className={ui.caption}>{!max ? "Sem meta prevista" : value >= max ? "Meta atingida" : (max - value) + " " + (unit === "%" ? "pontos percentuais" : unit) + " para a meta"}</p>
   </div>;
 }

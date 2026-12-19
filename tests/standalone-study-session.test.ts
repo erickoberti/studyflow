@@ -1,3 +1,5 @@
+import { finishStudyDate, editedStudyDate } from "../src/lib/study-date";
+import { studyDaySchema } from "../src/lib/study-day-schema";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Prisma } from "@prisma/client";
@@ -10,7 +12,7 @@ const base: StandaloneStudyInput = {
   date: "2026-07-20", time: "10:30", correct: 8, wrong: 2, estimatedMinutes: 20, difficulty: "Média", notes: "Revisar joins",
 };
 
-function fakeTransaction(options: { subject?: boolean } = {}) {
+function fakeTransaction(options: { subject?: boolean; reviewCount?: number } = {}) {
   const calls: Array<{ resource: string; args: unknown }> = [];
   let created: Record<string, unknown> | null = null;
   const tx = {
@@ -19,6 +21,10 @@ function fakeTransaction(options: { subject?: boolean } = {}) {
     discipline: { findFirst: async (args: unknown) => { calls.push({ resource: "discipline", args }); return { id: "discipline-1" }; } },
     subject: { findFirst: async (args: unknown) => { calls.push({ resource: "subject", args }); return options.subject === false ? null : { id: "subject-1" }; } },
     cycleEntry: { findFirst: async (args: unknown) => { calls.push({ resource: "cycleEntry", args }); return { id: "compat-entry" }; } },
+    reviewSchedule: { updateMany: async (args: unknown) => {
+      calls.push({ resource: "reviewSchedule", args });
+      return { count: options.reviewCount ?? 0 };
+    } },
     studySession: {
       create: async (args: { data: Record<string, unknown> }) => { calls.push({ resource: "studySession", args }); created = args.data; return { id: "session-1", ...args.data }; },
       groupBy: async (args: unknown) => { calls.push({ resource: "sessionAggregate", args }); return [{ subjectId: "subject-1", _count: { id: 1 }, _sum: { questions: 10, correct: 8, wrong: 2 }, _max: { date: new Date("2026-07-20T13:30:00.000Z") } }]; },
@@ -141,4 +147,50 @@ test("formulário oferece revisão geral sem exigir disciplina e explica o impac
   assert.match(form, /Revisão geral/);
   assert.match(form, /scope: "GENERAL"/);
   assert.match(form, /sem ser atribuído a uma matéria e sem avançar o ciclo/);
+});
+
+test("finalizar hoje preserva o instante local e rejeita amanhã perto da meia-noite", () => {
+  const now = new Date("2024-03-01T02:59:59Z");
+  assert.equal(finishStudyDate("2024-02-29", now).toISOString(), now.toISOString());
+  assert.throws(() => finishStudyDate("2024-03-01", now), /futura/);
+  assert.throws(() => finishStudyDate("2024-02-30", new Date("2024-03-05")), /não existe/);
+  assert.equal(studyDaySchema.safeParse("2025-02-29").success, false);
+  assert.equal(studyDaySchema.safeParse("2999-01-01").success, false);
+});
+
+test("editar resultados preserva o instante exato e a data local do estudo", () => {
+  for (const [iso, day] of [
+    ["2026-07-20T13:30:54.876Z", "2026-07-20"],
+    ["2026-07-21T02:59:59.999Z", "2026-07-20"],
+    ["2019-02-17T01:30:25.432Z", "2019-02-16"],
+  ]) {
+    assert.equal(editedStudyDate(new Date(iso), day).toISOString(), iso);
+  }
+});
+
+test("trocar o dia conserva horário, segundos e milissegundos no fuso de São Paulo", () => {
+  const original = new Date("2019-01-05T12:30:54.876Z");
+  assert.equal(editedStudyDate(original, "2026-07-21").toISOString(), "2026-07-21T13:30:54.876Z");
+  assert.equal(original.toISOString(), "2019-01-05T12:30:54.876Z");
+  assert.throws(() => editedStudyDate(original, "2026-02-30"));
+});
+
+test("revisão vinculada conclui só a ocorrência do usuário, guia e assunto, sem mover o ciclo", async () => {
+  const fake = fakeTransaction({ reviewCount: 1 });
+  await createStandaloneStudySession(fake.tx, { ...base, reviewId: "r1", correct: 0, wrong: 0 }, new Date("2026-07-27T12:00:00Z"));
+  assert.equal(fake.created?.activityType, "REVIEW");
+  assert.equal(fake.created?.cycleEntryId, null);
+  assert.deepEqual(fake.calls.find(call => call.resource === "reviewSchedule")?.args, {
+    where: { id: "r1", userId: base.userId, studyGuideId: base.studyGuideId, subjectId: base.subjectId, status: "PENDING" },
+    data: { status: "COMPLETED", completedAt: new Date("2026-07-20T13:30:00Z") },
+  });
+});
+
+test("revisão inválida ou já atendida impede uma segunda sessão sem escolher outro intervalo", async () => {
+  const fake = fakeTransaction();
+  await assert.rejects(createStandaloneStudySession(fake.tx, { ...base, reviewId: "r1" }, new Date("2026-07-27T12:00:00Z")), /indisponível/);
+  assert.equal(fake.created, null);
+  const unlinked = fakeTransaction();
+  await createStandaloneStudySession(unlinked.tx, { ...base, activityType: "REVIEW" }, new Date("2026-07-27T12:00:00Z"));
+  assert.equal(unlinked.calls.some(call => call.resource === "reviewSchedule"), false);
 });

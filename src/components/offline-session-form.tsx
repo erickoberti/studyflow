@@ -7,6 +7,7 @@ import { getOfflineSnapshot, subscribeOfflineStore } from "@/lib/offline/store";
 import { getOfflineNextSuggestion } from "@/lib/offline/analytics";
 import { getActiveOfflineGuide } from "@/lib/offline/selectors";
 import { createStandaloneOfflineSession, queueOfflineSessionOperation, startOfflineActiveSession, type OfflineDifficulty, type OfflineStudyMode } from "@/lib/offline/active-session-queue";
+import { studyDaySchema } from "@/lib/study-day-schema";
 import { STUDY_ACTIVITY_LABELS, type StudyActivity } from "@/lib/study-activity";
 
 function dayKey(date: Date) { return new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(date); }
@@ -53,10 +54,11 @@ export function OfflineSessionForm() {
         if (Number.isNaN(sessionDate.getTime()) || sessionDate.getTime() > Date.now() + 60_000) throw new Error("Informe uma data e um horário válidos, sem usar o futuro.");
         await createStandaloneOfflineSession({ userId, studyGuideId, mode: "AVULSO", scope: "SUBJECT", disciplineId: discipline.serverId, subjectId: subject.serverId, cycleEntryId: null, disciplineName: discipline.name, subjectName: subject.name, startedAt: sessionDate.toISOString(), pausedAt: null, finishedAt: new Date().toISOString(), accumulatedSeconds: minutes * 60, questions: activityType === "QUESTIONS" ? correct + wrong : 0, correct: activityType === "QUESTIONS" ? correct : 0, wrong: activityType === "QUESTIONS" ? wrong : 0, activityType, advanceCycle: false, difficulty, notes: notes.trim() || null, date: sessionDate.toISOString() });
       } else {
+        if (!studyDaySchema.safeParse(date).success) throw new Error("Escolha hoje ou uma data anterior.");
         const entry = suggestion; const discipline = entry?.subject.discipline; const subject = entry?.subject;
         if (!entry?.serverId || !discipline?.serverId || !subject?.serverId) throw new Error("A sugestão atual precisa estar sincronizada antes do uso offline.");
         const started = await startOfflineActiveSession({ userId, studyGuideId, mode: "CYCLE", disciplineId: discipline.serverId, subjectId: subject.serverId, cycleEntryId: entry.serverId, programItemId: entry.programItemId, disciplineName: discipline.name, subjectName: subject.name, timerRunning: false });
-        await queueOfflineSessionOperation({ userId, studyGuideId, type: "FINISH_SESSION", session: { ...started.session, accumulatedSeconds: minutes * 60, questions: activityType === "QUESTIONS" ? correct + wrong : 0, correct: activityType === "QUESTIONS" ? correct : 0, wrong: activityType === "QUESTIONS" ? wrong : 0, activityType, advanceCycle, difficulty, notes: notes.trim() || null, date: new Date(`${date}T12:00:00-03:00`).toISOString() } });
+        await queueOfflineSessionOperation({ userId, studyGuideId, type: "FINISH_SESSION", session: { ...started.session, accumulatedSeconds: minutes * 60, questions: activityType === "QUESTIONS" ? correct + wrong : 0, correct: activityType === "QUESTIONS" ? correct : 0, wrong: activityType === "QUESTIONS" ? wrong : 0, activityType, advanceCycle, difficulty, notes: notes.trim() || null, studyDay: date } });
       }
       toast.success(mode === "CYCLE" ? advanceCycle ? "Sessão salva. O ciclo avançará após sincronizar." : "Sessão salva; você continuará no mesmo assunto." : mode === "GENERAL" ? "Revisão geral salva para sincronização." : "Estudo avulso salvo para sincronização.");
       const now = new Date(); setCorrect(0); setWrong(0); setActivityType(mode === "GENERAL" ? "REVIEW" : "QUESTIONS"); setAdvanceCycle(true); setNotes(""); setDifficulty("Média"); setMinutes(60); setDate(dayKey(now)); setTime(timeKey(now)); setDisciplineId(""); setSubjectId("");

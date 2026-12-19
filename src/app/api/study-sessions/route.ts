@@ -1,4 +1,7 @@
-﻿import { NextResponse } from "next/server";
+import { createLegacySessionOnce } from "@/lib/offline-operation-ledger";
+import type { Prisma } from "@prisma/client";
+import { editedStudyDate } from "@/lib/study-date";
+import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { z } from "zod";
 import { authOptions } from "@/lib/auth";
@@ -20,6 +23,7 @@ const generalReviewCreateSchema = z.object({
 });
 
 const standaloneCreateSchema = z.object({
+  reviewId: z.string().min(1).optional(),
   studyGuideId: z.string().min(1),
   disciplineId: z.string().min(1),
   subjectId: z.string().min(1),
@@ -96,17 +100,44 @@ export async function GET() {
   return NextResponse.json(data);
 }
 
+const offlineCreateSchema = z.object({
+  operationId: z.string().startsWith("legacy-session:").min(16).max(300),
+  userId: z.string().min(1),
+  studyGuideId: z.string().min(1),
+});
+
 export async function POST(request: Request) {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) {
     return NextResponse.json({ message: "Não autenticado" }, { status: 401 });
   }
-  const payload = await request.json().catch(() => null);
+  const body = await request.json().catch(() => null);
+  const offline = body?.offlineCreate !== undefined;
+  const envelope = offline ? offlineCreateSchema.safeParse(body.offlineCreate) : null;
+  const context = envelope?.success ? envelope.data : null;
+  if (offline && (!context || context.userId !== session.user.id)) {
+    return NextResponse.json({ message: "Confira a conta da sessão offline." }, { status: 409 });
+  }
+  const payload = offline ? body.payload : body;
+  if (context && (await getActiveStudyGuideForUser(session.user.id))?.id !== context.studyGuideId) {
+    return NextResponse.json({ message: "Abra o guia original para sincronizar." }, { status: 409 });
+  }
+
+  async function save(guideId: string, create: (tx: Prisma.TransactionClient) => Promise<{ id: string }>) {
+    if (!context) return NextResponse.json(await prisma.$transaction(create), { status: 201 });
+    if (context.studyGuideId !== guideId) return NextResponse.json({ message: "Guia divergente." }, { status: 409 });
+    try {
+      const receipt = await prisma.$transaction(tx => createLegacySessionOnce(tx, { ...context, payload }, create));
+      if (!receipt) return NextResponse.json({ message: "Esta operação já possui dados diferentes. Confira o histórico." }, { status: 409 });
+      return NextResponse.json(receipt, { status: 201 });
+    } catch {
+      return NextResponse.json({ message: "Gravação não confirmada. O registro será mantido neste dispositivo." }, { status: 503 });
+    }
+  }
   const generalReview = generalReviewCreateSchema.safeParse(payload);
   if (generalReview.success) {
     try {
-      const created = await prisma.$transaction((tx) => createGeneralReviewSession(tx, { userId: session.user.id, ...generalReview.data }));
-      return NextResponse.json(created, { status: 201 });
+      return await save(generalReview.data.studyGuideId, (tx) => createGeneralReviewSession(tx, { userId: session.user.id, ...generalReview.data }));
     } catch (error) {
       return NextResponse.json({ message: error instanceof Error ? error.message : "Não foi possível salvar a revisão geral." }, { status: 400 });
     }
@@ -114,8 +145,7 @@ export async function POST(request: Request) {
   const parsed = standaloneCreateSchema.safeParse(payload);
   if (parsed.success) {
     try {
-      const created = await prisma.$transaction((tx) => createStandaloneStudySession(tx, { userId: session.user.id, ...parsed.data }));
-      return NextResponse.json(created, { status: 201 });
+      return await save(parsed.data.studyGuideId, (tx) => createStandaloneStudySession(tx, { userId: session.user.id, ...parsed.data }));
     } catch (error) {
       return NextResponse.json({ message: error instanceof Error ? error.message : "Não foi possível salvar o estudo avulso." }, { status: 400 });
     }
@@ -132,12 +162,11 @@ export async function POST(request: Request) {
   if (!entry || !subjectId) return NextResponse.json({ message: "O registro offline legado não possui posição ou assunto válido." }, { status: 400 });
   const subject = await prisma.subject.findFirst({ where: { id: subjectId, userId: session.user.id, studyGuideId: guide.id, disciplineId: entry.disciplineId ?? undefined, active: true } });
   if (!subject) return NextResponse.json({ message: "O assunto do registro offline não pertence ao guia ativo." }, { status: 400 });
-  const created = await prisma.$transaction(async (tx) => {
+  return save(guide.id, async (tx) => {
     const result = await tx.studySession.create({ data: { userId: session.user.id, studyGuideId: guide.id, cycleEntryId: null, subjectId: subject.id, scope: "SUBJECT", cyclePosition: null, cycleRound: null, date: new Date(`${date}T12:00:00-03:00`), questions, correct, wrong, percentage: questions ? correct / questions * 100 : 0, estimatedMinutes: estimatedMinutes ?? Math.max(1, Math.round(questions * 1.5)), activityType: activityType ?? "QUESTIONS", notes } });
     await recalculateSubjectProgress(tx, session.user.id, guide.id, [subject.id]);
     return result;
   });
-  return NextResponse.json(created, { status: 201 });
 }
 
 export async function PUT(request: Request) {
@@ -155,11 +184,14 @@ export async function PUT(request: Request) {
   if (generalReview.success) {
     const { id, date, questions, correct, wrong, estimatedMinutes, notes } = generalReview.data;
     if (correct + wrong !== questions) return NextResponse.json({ message: "Questões deve ser igual a acertos + erros" }, { status: 400 });
-    const existing = await prisma.studySession.findFirst({ where: { id, userId: session.user.id, studyGuideId: guide.id, scope: "GENERAL" }, select: { id: true } });
+    const existing = await prisma.studySession.findFirst({ where: { id, userId: session.user.id, studyGuideId: guide.id, scope: "GENERAL" }, select: { id: true, date: true } });
     if (!existing) return NextResponse.json({ message: "Revisão geral não encontrada" }, { status: 404 });
+    let editedDate: Date;
+    try { editedDate = editedStudyDate(existing.date, date); }
+    catch { return NextResponse.json({ message: "A data ou o horário do estudo é inválido." }, { status: 400 }); }
     const updated = await prisma.studySession.update({
       where: { id },
-      data: { cycleEntryId: null, subjectId: null, scope: "GENERAL", date: new Date(`${date}T12:00:00-03:00`), questions, correct, wrong, percentage: correct / questions * 100, estimatedMinutes, activityType: "REVIEW", notes },
+      data: { cycleEntryId: null, subjectId: null, scope: "GENERAL", date: editedDate, questions, correct, wrong, percentage: correct / questions * 100, estimatedMinutes, activityType: "REVIEW", notes },
     });
     return NextResponse.json(updated, { status: 200 });
   }
@@ -202,13 +234,16 @@ export async function PUT(request: Request) {
     return NextResponse.json({ message: "Assunto não pertence ao guia ativo." }, { status: 400 });
   }
 
+  let editedDate: Date;
+  try { editedDate = editedStudyDate(existing.date, date); }
+  catch { return NextResponse.json({ message: "A data ou o horário do estudo é inválido." }, { status: 400 }); }
   const updated = await prisma.$transaction(async (tx) => {
     const result = await tx.studySession.update({
       where: { id },
       data: {
         cycleEntryId: existing.scope === "SUBJECT" ? null : cycleEntryId,
         subjectId: selectedSubjectId,
-        date: new Date(`${date}T12:00:00-03:00`),
+        date: editedDate,
         questions,
         correct,
         wrong,
@@ -256,5 +291,5 @@ export async function DELETE(request: Request) {
     await recalculateSubjectProgress(tx, session.user.id, guide.id, [existing.subjectId ?? ""]);
   });
 
-  return NextResponse.json({ ok: true }, { status: 200 });
+  return NextResponse.json({ ok: true, id: existing.id }, { status: 200 });
 }

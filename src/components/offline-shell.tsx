@@ -166,7 +166,7 @@ export function OfflineShell({ children }: { children: React.ReactNode }) {
           </nav>
         </header>
 
-        <main className="flex-1">{children}</main>
+        <main key={access.userId} className="flex-1">{children}</main>
       </div>
     </div>
   );

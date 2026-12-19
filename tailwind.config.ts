@@ -1,4 +1,4 @@
-﻿import type { Config } from "tailwindcss";
+import type { Config } from "tailwindcss";
 
 const config: Config = {
   content: [
@@ -12,7 +12,6 @@ const config: Config = {
       colors: {
         backgroundLight: "var(--background)",
         backgroundDark: "var(--background)",
-        ink: "rgb(var(--foreground-rgb) / <alpha-value>)",
         panelDark: "rgb(var(--surface-rgb) / <alpha-value>)",
         surface: "rgb(var(--surface-rgb) / <alpha-value>)",
         elevated: "rgb(var(--elevated-rgb) / <alpha-value>)",

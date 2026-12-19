@@ -1,0 +1,10 @@
+.page {display:grid;gap:22px;max-width:1150px;margin:auto;color:var(--txt)}
+.page h2 {font-weight:600;font-size:16px;margin:0 0 9px;letter-spacing:-.025em}
+.page nav {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 14px}
+.page a {display:flex;align-items:center;gap:12px;background:var(--cardbg);border:1px solid var(--bd);border-radius:var(--round);padding:14px 18px;box-shadow:var(--shadow);color:var(--minor);transition:border-color .15s}
+.page a:hover {border-color:var(--tone);color:var(--brand)}
+.page i {background:var(--wash);color:var(--brand);border-radius:11px;display:grid;place-items:center;width:38px;height:38px;flex:none}
+.page span {flex:1}
+.page strong {font-size:15px;color:var(--txt);font-weight:600;letter-spacing:-.02em}
+.page small {font-size:13px;display:block;color:var(--minor)}
+@media(max-width:730px){.page nav{grid-template-columns:1fr}.page a{padding:11px 13px}.page{gap:16px}}

@@ -5,6 +5,8 @@ import { calculateElapsedSeconds } from "@/lib/study-timer";
 import { advanceSubjectWeights, lockSubjectsForProgress, recalculateSubjectProgress } from "@/lib/subject-progress";
 import { completeProgramItem, currentProgramItem, getCycleProgram, lockProgramGuide, programSuggestion } from "@/lib/programmed-cycle-service";
 import { programReviewIntervals } from "@/lib/programmed-cycle";
+import { finishStudyDate, reviewCutoffForStudyDay } from "@/lib/study-date";
+import { studyDayKey } from "@/lib/study-insights";
 
 export type CycleSessionDTO = {
   id: string; mode: "CYCLE" | "AVULSO"; status: "ACTIVE" | "PAUSED" | "FINISHING" | "FINISHED" | "CANCELLED";
@@ -164,8 +166,12 @@ export class CycleService {
     if (!result.count) throw new CycleConflictError("Sessão desatualizada ou já encerrada.", "SESSION_VERSION_CHANGED"); return { cancelled: true };
   }
 
-  async finish(userId: string, studyGuideId: string, id: string, version: number, input: { questions: number; correct: number; minutes?: number; notes?: string; activityType?: StudyActivityType; advanceCycle?: boolean; date?: Date }) {
+  async finish(userId: string, studyGuideId: string, id: string, version: number, input: { questions: number; correct: number; minutes?: number; notes?: string; activityType?: StudyActivityType; advanceCycle?: boolean; date?: Date; studyDay?: string; recordedAt?: Date }) {
     if (input.questions < 0 || input.correct > input.questions || input.correct < 0) throw new Error("Informe valores válidos para a atividade estudada.");
+    const now = new Date();
+    const recordedAt = input.recordedAt && input.recordedAt < now ? input.recordedAt : now;
+    const sessionDate = input.studyDay ? finishStudyDate(input.studyDay, recordedAt) : input.date ?? now;
+    const reviewedAt = input.studyDay ? reviewCutoffForStudyDay(input.studyDay, recordedAt) : sessionDate;
     // Remote database round trips can exceed Prisma's default five seconds.
     // Keep history, weights, reviews and cursor atomic, with a bounded budget.
     return prisma.$transaction(async (tx) => {
@@ -177,7 +183,8 @@ export class CycleService {
       if (!active) throw new Error("Sessão não encontrada.");
       if (active.completedSession) {
         const sameResult = active.completedSession.questions === input.questions && active.completedSession.correct === input.correct && (input.minutes === undefined || active.completedSession.estimatedMinutes === input.minutes) && (input.notes === undefined || active.completedSession.notes === input.notes) && (input.activityType === undefined || active.completedSession.activityType === input.activityType);
-        if (!sameResult) throw new CycleConflictError("Esta sessão já foi finalizada em outro dispositivo com dados diferentes.", "SESSION_FINISHED_WITH_DIFFERENT_DATA");
+        const sameDay = input.studyDay === undefined || studyDayKey(active.completedSession.date) === input.studyDay;
+        if (!sameResult || !sameDay) throw new CycleConflictError("Esta sessão já foi finalizada em outro dispositivo com dados diferentes.", "SESSION_FINISHED_WITH_DIFFERENT_DATA");
         return { sessionId: active.completedSession.id, idempotent: true };
       }
       if (!([ActiveStudySessionStatus.ACTIVE, ActiveStudySessionStatus.PAUSED] as ActiveStudySessionStatus[]).includes(active.status) || active.version !== version) throw new CycleConflictError("A sessão já foi processada ou possui uma versão mais recente.", "SESSION_VERSION_CHANGED");
@@ -187,7 +194,7 @@ export class CycleService {
       const cyclePosition = shouldAdvance && active.cycleEntryId ? (await tx.cycleEntry.findUnique({ where: { id: active.cycleEntryId }, select: { orderIndex: true } }))?.orderIndex : null;
       if (active.mode === StudySessionMode.CYCLE && !active.cycleEntryId) throw new Error("Sessão do ciclo sem posição válida.");
       const programmed = active.programItemId ? await tx.cycleProgramItem.findFirstOrThrow({ where: { id: active.programItemId, program: { userId, studyGuideId } }, include: { subject: true, discipline: true } }) : null;
-      const created = await tx.studySession.create({ data: { userId, studyGuideId, cycleEntryId: active.mode === StudySessionMode.CYCLE ? active.cycleEntryId : null, subjectId: active.subjectId, scope: active.mode === StudySessionMode.CYCLE ? "CYCLE" : "SUBJECT", cyclePosition, ...(programmed ? { programItemId: programmed.id, cycleRound: programmed.roundNumber, subjectNameSnapshot: programmed.subject.name, disciplineNameSnapshot: programmed.discipline.name, tecReferenceSnapshot: JSON.stringify({ discipline: programmed.tecDiscipline, topic: programmed.tecTopic, url: programmed.tecUrl, status: programmed.tecStatus }) } : {}), date: input.date ?? new Date(), questions: input.questions, correct: input.correct, wrong, percentage: input.questions ? (input.correct / input.questions) * 100 : 0, estimatedMinutes: minutes, activityType: input.activityType ?? StudyActivityType.QUESTIONS, notes: input.notes, activeStudySessionId: active.id } });
+      const created = await tx.studySession.create({ data: { userId, studyGuideId, cycleEntryId: active.mode === StudySessionMode.CYCLE ? active.cycleEntryId : null, subjectId: active.subjectId, scope: active.mode === StudySessionMode.CYCLE ? "CYCLE" : "SUBJECT", cyclePosition, ...(programmed ? { programItemId: programmed.id, cycleRound: programmed.roundNumber, subjectNameSnapshot: programmed.subject.name, disciplineNameSnapshot: programmed.discipline.name, tecReferenceSnapshot: JSON.stringify({ discipline: programmed.tecDiscipline, topic: programmed.tecTopic, url: programmed.tecUrl, status: programmed.tecStatus }) } : {}), date: sessionDate, questions: input.questions, correct: input.correct, wrong, percentage: input.questions ? (input.correct / input.questions) * 100 : 0, estimatedMinutes: minutes, activityType: input.activityType ?? StudyActivityType.QUESTIONS, notes: input.notes, activeStudySessionId: active.id } });
       const progressSubjectIds = shouldAdvance && !programmed
         ? (await tx.subject.findMany({ where: { userId, studyGuideId, disciplineId: active.disciplineId, active: true }, select: { id: true } })).map((subject) => subject.id)
         : [active.subjectId];
@@ -201,15 +208,19 @@ export class CycleService {
       }
       // Derive totals once from history, including backdated sessions.
       await recalculateSubjectProgress(tx, userId, studyGuideId, [active.subjectId]);
-      const reviewedAt = new Date();
-      await tx.reviewSchedule.updateMany({
+      // Uma sessão pode quitar somente a primeira ocorrência vencida do assunto.
+      const due = await tx.reviewSchedule.findFirst({
         where: { userId, studyGuideId, subjectId: active.subjectId, status: "PENDING", dueAt: { lte: reviewedAt } },
+        orderBy: [{ dueAt: "asc" }, { id: "asc" }], select: { id: true, dueAt: true },
+      });
+      if (due) await tx.reviewSchedule.updateMany({
+        where: { id: due.id, userId, studyGuideId, subjectId: active.subjectId, status: "PENDING", dueAt: due.dueAt },
         data: { status: "COMPLETED", completedAt: reviewedAt },
       });
       const pendingReviews = await tx.reviewSchedule.count({ where: { userId, studyGuideId, subjectId: active.subjectId, status: "PENDING" } });
       if (programmed || pendingReviews === 0) {
         const intervals = programmed ? programReviewIntervals(input.questions, input.correct) : [1, 7, 30];
-        if (intervals.length) await tx.reviewSchedule.createMany({ data: intervals.map((intervalDays) => ({ userId, studyGuideId, subjectId: active.subjectId, sourceSessionId: created.id, intervalDays, dueAt: new Date(reviewedAt.getTime() + intervalDays * 86_400_000) })) });
+        if (intervals.length) await tx.reviewSchedule.createMany({ data: intervals.map((intervalDays) => ({ userId, studyGuideId, subjectId: active.subjectId, sourceSessionId: created.id, intervalDays, dueAt: new Date(sessionDate.getTime() + intervalDays * 86_400_000) })) });
       }
       if (shouldAdvance) {
         if (programmed) await completeProgramItem(tx, userId, studyGuideId, programmed.id, created.id);

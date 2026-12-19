@@ -43,7 +43,7 @@ export function OfflineSyncBootstrap() {
       try {
         await refreshOfflineSnapshotFromServer();
         if (active && navigator.onLine) {
-          await syncPendingOfflineSessions();
+          await syncPendingOfflineSessions({ skipRefreshIfIdle: true });
         }
       } catch {
         // Keep local cache as the fallback when the server is unavailable.

@@ -1,3 +1,5 @@
+import { dayKeyInTimeZone, shiftDayKey } from "@/lib/daily-goals";
+import { monday, startOfLocalDay } from "../semana/metrics";
 import shell from "@/components/official-shell.module.css";
 import styles from "./cycle-screen.module.css";
 import Link from "next/link";
@@ -20,7 +22,7 @@ import { getStudyGuideSettings } from "@/lib/study-guide-settings";
 import { cycleService } from "@/lib/cycle-service";
 import { getCycleProgram } from "@/lib/programmed-cycle-service";
 import { ProgrammedCycleScreen } from "@/components/programmed-cycle-screen";
-import { CycleOverview, CycleSequenceItem } from "@/components/cycle-sequence";
+import { CycleHeader, CycleOverview, CycleSequenceItem } from "@/components/cycle-sequence";
 import {
   ArrowRight,
   BookOpen,
@@ -42,10 +44,12 @@ export default async function CicloPage({
   const guide = await requireActiveStudyGuide(user.id);
   const program = await getCycleProgram(user.id, guide.id);
   if (program) return <ProgrammedCycleScreen program={program} userId={user.id} studyGuideId={guide.id} adjustment={params?.ajuste} />;
-  const weekStart = new Date();
-  weekStart.setUTCHours(0, 0, 0, 0);
-  weekStart.setUTCDate(weekStart.getUTCDate() - ((weekStart.getUTCDay() + 6) % 7));
-
+  const scope = { userId: user.id, studyGuideId: guide.id };
+  const schedule = await prisma.dailyGoalSettings.findFirst({ where: scope, select: { timeZone: true } });
+  const timeZone = schedule?.timeZone ?? "America/Sao_Paulo";
+  const today = dayKeyInTimeZone(new Date(), timeZone);
+  const weekStart = startOfLocalDay(monday(today), timeZone);
+  const tomorrow = startOfLocalDay(shiftDayKey(today, 1), timeZone);
   const [entries, subjects, aggregates, settings, cycleState, weeklyAggregate, currentCycle] = await Promise.all([
     prisma.cycleEntry.findMany({
       where: { userId: user.id, studyGuideId: guide.id },
@@ -65,7 +69,9 @@ export default async function CicloPage({
     }),
     getStudyGuideSettings(user.id, guide.id),
     prisma.studyGuideCycleState.findUnique({ where: { studyGuideId: guide.id }, select: { currentOrderIndex: true, roundNumber: true } }),
-    prisma.studySession.aggregate({ where: { userId: user.id, studyGuideId: guide.id, date: { gte: weekStart } }, _sum: { questions: true } }),
+    prisma.studySession.aggregate({
+      where: { ...scope, date: { gte: weekStart, lt: tomorrow } }, _sum: { questions: true },
+    }),
     cycleService.getCurrent(user.id, guide.id),
   ]);
   const cycleSuggestions = await cycleService.preview(user.id, guide.id, entries.length);
@@ -111,7 +117,7 @@ export default async function CicloPage({
     const available = entry.active && suggestionByEntry.has(entry.id);
     return {
       position: entry.orderIndex, matter: entry.subject.discipline.name, subject: entry.subject.name,
-      current: isCurrent, next: isNext,
+      current: isCurrent, next: isNext, entryId: entry.id, minutes: available ? settings.sessionMinutes : 0,
       status: !entry.active ? "Pausada" : !available ? "Indisponível" : isCurrent ? "Agora" : isNext ? "A seguir" : currentOrder !== null && entry.orderIndex < currentOrder ? "Anterior" : "Na sequência",
     };
   });
@@ -119,16 +125,11 @@ export default async function CicloPage({
   return (
     <div className={`${shell.screen} ${styles.screen}`}>
       <GuideSetupNotice name={guide.name} {...guide._count} />
-      <header className={styles.header}>
-        <p className={styles.eyebrow}>Seu roteiro · volta {cycleState?.roundNumber ?? 1}</p>
-        <h1>Ciclo de estudos</h1>
-        <p>Seu ponto atual e toda a sequência.</p>
-        <Link href="/ciclo/configuracao" className="sf-secondary mt-3">Planejar quatro voltas · comparar antes de ativar</Link>
-      </header>
+      <CycleHeader round={cycleState?.roundNumber ?? 1} />
       {showAdd && subjects.length > 0 ? (
         <section className="rounded-xl border border-slate-200 bg-surface p-5 dark:border-white/5 dark:bg-panelDark">
           <form action={addCycleEntry} className="flex flex-col gap-3 sm:flex-row sm:items-end">
-            <label className="flex-1 text-sm font-semibold text-slate-700 dark:text-textSecondary">
+            <label className="min-w-0 flex-1 text-sm font-semibold">
               Assunto
               <select
                 name="subjectId"
@@ -162,6 +163,7 @@ export default async function CicloPage({
         </p>
       ) : null}
 
+      <CycleOverview key={currentCycle?.entry.id} round={cycleState?.roundNumber ?? 1} positions={positions}>
       {currentCycle ? (
         <section className={styles.hero}>
           <div className={styles.currentStudy}>
@@ -177,7 +179,7 @@ export default async function CicloPage({
             <div className={styles.heroActions}>
             <Link
               href="/registro?modo=timer"
-              className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-white shadow-soft"
+              className="sf-primary"
             >
               <Play size={17} fill="currentColor" /> Continuar estudo
             </Link>
@@ -202,18 +204,19 @@ export default async function CicloPage({
         </section>
       ) : null}
 
+      </CycleOverview>
       {activeEntries.length > 0 ? <section className={styles.progress} aria-label="Percurso da volta">
         <div><strong>Posição {currentIndex + 1} de {activeEntries.length}</strong><span>{currentIndex} anteriores · {activeEntries.length - currentIndex - 1} a seguir</span></div>
         <div role="progressbar" aria-label="Percurso da volta" aria-valuemin={0} aria-valuemax={activeEntries.length} aria-valuenow={currentIndex} aria-valuetext={`${currentIndex} posições antes da atual; posição ${currentIndex + 1} de ${activeEntries.length}`}><i style={{width: `${positionProgress}%`}} /></div>
         <p>Percurso por posição; ao final, uma nova volta começa.</p>
       </section> : null}
-      {positions.length > 0 ? <CycleOverview positions={positions} /> : null}
+
       <section className={styles.trail} id="sequencia" aria-labelledby="cycle-sequence-title">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div><h2 id="cycle-sequence-title"><Route size={20}/> Sequência completa <span>({displayEntries.length})</span></h2><p className={styles.trailHint}>Assuntos previstos pela ordem e pelos pesos. A seleção se atualiza após cada estudo.</p></div>
-          <details className="relative"><summary className="cursor-pointer text-xs text-textSecondary">Ações da trilha</summary><div className="absolute right-0 z-10 w-48 rounded-lg border bg-surface p-3">
+          <details className="relative"><summary className="cursor-pointer text-xs text-textSecondary">Ações da trilha</summary><div className="absolute left-0 sm:left-auto sm:right-0 z-10 w-48 rounded-lg border bg-surface p-3">
             {entries.length > 0 ? (
-              <form action={deleteAllCycleEntries}>
+              <form action={deleteAllCycleEntries}><input type="hidden" name="studyGuideId" value={guide.id} />
                 <ConfirmSubmitButton
                   message="Excluir todas as posições do ciclo? O histórico de estudos será preservado."
                   className="inline-flex items-center gap-2 rounded-lg border border-red-200 px-3 py-2 text-red-600 transition hover:bg-red-50 dark:border-red-900/60 dark:text-red-300 dark:hover:bg-red-950/40"
@@ -317,7 +320,3 @@ export default async function CicloPage({
     </div>
   );
 }
-
-
-
-

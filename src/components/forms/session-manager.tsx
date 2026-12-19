@@ -2,9 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { BookOpenCheck, ListChecks, Pencil, Search, Clock3, CheckCircle2, ChevronRight, Download, TrendingUp, TriangleAlert, Network, Languages, Cpu, Terminal, Brain } from "lucide-react";
+import { BookOpenCheck, ListChecks, Pencil, Search, ChevronRight, Download, Network, Languages, Cpu, Terminal, Brain } from "lucide-react";
+import Link from "next/link";
+import s from "@/app/(app)/semana/insights.module.css";
+import styles from "@/app/(app)/registros/history-screen.module.css";
+import { percent, hours, sum, shortDate } from "@/app/(app)/semana/metrics";
+import { normalizeStudySearch } from "@/lib/study-insights";
 import { toast } from "sonner";
-import { disciplineColorStyle } from "@/lib/discipline-color";
 import { refreshOfflineSnapshotFromServer } from "@/lib/offline/sync";
 
 type SessionItem = {
@@ -51,12 +55,6 @@ function formatPtBr(dateIso: string) {
   }).format(new Date(dateIso));
 }
 
-function timelineDate(dateIso: string) {
-  return new Intl.DateTimeFormat("pt-BR", {
-    timeZone: "America/Sao_Paulo", day: "numeric", month: "long", year: "numeric",
-  }).format(new Date(dateIso));
-}
-
 function sessionIcon(name: string) {
   if (/rede|infraestrutura/i.test(name)) return <Network size={22} />;
   if (/portugu|inglês|língua/i.test(name)) return <Languages size={22} />;
@@ -72,6 +70,7 @@ export function SessionManager({ sessions, cycleEntries, subjects, initialSubjec
   const [query, setQuery] = useState("");
   const [subjectFilter, setSubjectFilter] = useState(initialSubjectId);
   const [entryFilter, setEntryFilter] = useState(initialEntryId);
+  const [period, setPeriod] = useState("all");
   const [activityFilter, setActivityFilter] = useState("all");
   const [page, setPage] = useState(1);
   const [saving, setSaving] = useState(false);
@@ -104,17 +103,20 @@ export function SessionManager({ sessions, cycleEntries, subjects, initialSubjec
   }, [sessions]);
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const activitySessions = localSessions.filter(s => (!subjectFilter || s.subjectId === subjectFilter) && (!entryFilter || s.cycleEntryId === entryFilter) && (activityFilter === "all" || (activityFilter === "questions" ? s.activityType === "QUESTIONS" || s.activityType === "REVIEW" : s.activityType !== "QUESTIONS" && s.activityType !== "REVIEW")));
+    const q = normalizeStudySearch(query);
+    const today = dayKeySaoPaulo(new Date().toISOString());
+    const activitySessions = localSessions.filter(s =>
+      (period === "all" || (period === "today" ? dayKeySaoPaulo(s.date) === today : period === "reviews" ? s.activityType === "REVIEW" : s.scope === "SUBJECT")) &&
+      (!subjectFilter || s.subjectId === subjectFilter) && (!entryFilter || s.cycleEntryId === entryFilter) && (activityFilter === "all" || (activityFilter === "questions" ? s.activityType === "QUESTIONS" || s.activityType === "REVIEW" : s.activityType !== "QUESTIONS" && s.activityType !== "REVIEW")));
     if (!q) return activitySessions;
     return activitySessions.filter((session) =>
-      [session.disciplineName, session.subjectName, formatPtBr(session.date), String(session.questions)]
-        .join(" ")
-        .toLowerCase()
+      normalizeStudySearch([session.disciplineName, session.subjectName, session.notes, formatPtBr(session.date), String(session.questions)]
+        .join(" "))
         .includes(q),
     );
-  }, [localSessions, query, activityFilter, subjectFilter, entryFilter]);
+  }, [localSessions, query, period, activityFilter, subjectFilter, entryFilter]);
 
+  const total = sum(filtered);
   const pageSize = 5;
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const currentPage = Math.min(page, totalPages);
@@ -212,7 +214,8 @@ export function SessionManager({ sessions, cycleEntries, subjects, initialSubjec
 
       const selectedEntry = cycleEntries.find((entry) => entry.id === form.cycleEntryId);
       const selectedSubject = subjects.find((subject) => subject.id === form.subjectId);
-      const updatedDate = new Date(`${form.date}T12:00:00-03:00`).toISOString();
+      if (typeof data?.date !== "string") { router.refresh(); return; }
+      const updatedDate = data.date;
 
       setLocalSessions((current) =>
         [...current]
@@ -253,10 +256,11 @@ export function SessionManager({ sessions, cycleEntries, subjects, initialSubjec
   }
 
   return (
-    <div className="space-y-5">
+    <div className={s.screen}>
+      <header className={s.row}><h1>Histórico</h1><Link href="/estatisticas">Desempenho →</Link></header>
       {subjectFilter || entryFilter ? <div className="flex flex-wrap items-center justify-between gap-3 rounded-card border bg-surface px-4 py-2" role="status"><p className="text-sm">{subjectFilter ? `Assunto: ${subjects.find(subject => subject.id === subjectFilter)?.name ?? "selecionado"}` : `Posição: ${cycleEntries.find(entry => entry.id === entryFilter)?.orderIndex ?? "selecionada"}`} · {filtered.length} sessões</p><button className="sf-secondary" onClick={() => { setSubjectFilter(""); setEntryFilter(""); setPage(1); router.replace("/registros"); }}>Ver todo o histórico</button></div> : null}
       {editingId ? (
-        <div className="space-y-6">
+        <div className={s.paper}>
           <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200">
             <Pencil size={14} /> Editando registro
           </div>
@@ -295,7 +299,7 @@ export function SessionManager({ sessions, cycleEntries, subjects, initialSubjec
               </select>
             </label> : <div className="rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-xs text-textSecondary dark:text-textSecondary xl:col-span-2">Sem vínculo com matéria ou ciclo.</div>}
             {hasQuestionResults ? <label className="text-xs font-semibold text-textSecondary">
-              Acertos
+              Certo
               <input
                 type="number"
                 min={0}
@@ -306,7 +310,7 @@ export function SessionManager({ sessions, cycleEntries, subjects, initialSubjec
               />
             </label> : null}
             {hasQuestionResults ? <label className="text-xs font-semibold text-textSecondary">
-              Erros
+              Errado
               <input
                 type="number"
                 min={0}
@@ -339,7 +343,7 @@ export function SessionManager({ sessions, cycleEntries, subjects, initialSubjec
               />
             </label>
             <label className="text-xs font-semibold text-textSecondary">
-              Observacoes
+              Observações
               <input
                 value={form.notes}
                 onChange={(event) => setForm((value) => ({ ...value, notes: event.target.value }))}
@@ -348,7 +352,7 @@ export function SessionManager({ sessions, cycleEntries, subjects, initialSubjec
             </label>
           </div>
 
-          <div className="mt-3 flex gap-2">
+          <div className="mt-3 flex flex-wrap gap-2">
             <button
               type="button"
               onClick={saveEdit}
@@ -376,70 +380,78 @@ export function SessionManager({ sessions, cycleEntries, subjects, initialSubjec
         </div>
       ) : null}
 
-      <div className="space-y-6">
-        <div className="history-filter sf-surface">
-          <h2 className="sr-only">Todos os registros ({filtered.length})</h2>
-          <label className="relative w-full md:w-80">
-            <span className="sr-only">Filtrar registros por disciplina, assunto ou data</span>
-            <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-textSecondary" />
-            <input
-              value={query}
-              onChange={(event) => {
-                setQuery(event.target.value);
-                setPage(1);
-              }}
-              placeholder="Filtrar por disciplina/assunto/data"
-              className="h-10 w-full rounded-lg border border-slate-300 bg-surface pl-9 pr-3 text-sm dark:border-primary/30 dark:bg-elevated"
-            />
-          </label><div className="history-tabs">{[['all','Todas as atividades'],['questions','Questões'],['theory','Teoria']].map(([id,label])=><button key={id} aria-pressed={activityFilter===id} onClick={()=>{setActivityFilter(id);setPage(1)}}>{label}</button>)}<a href="/simulados">Simulados</a></div>
+      <div className={s.row}>
+        <div className={s.tabs} role="group" aria-label="Sessões">
+          {[["all","Todas as sessões"],["today","Hoje"],["reviews","Revisões"],["extra","Avulsas"]].map(([key,label]) =>
+            <button key={key} aria-pressed={period === key} onClick={() => {setPeriod(key); setPage(1);}}>{label}</button>)}
         </div>
-
-<div className="history-days">
-          {[...new Set(pageItems.map((item) => dayKeySaoPaulo(item.date)))].map((day) => {
-            const items = pageItems.filter((item) => dayKeySaoPaulo(item.date) === day);
-            return <section key={day} aria-label={formatPtBr(items[0].date)}><div className="history-day-heading"><h3 className="flex items-center gap-2 text-base font-semibold"><span aria-hidden className="h-2 w-2 rounded-full bg-primary" />{timelineDate(items[0].date)}</h3><p className="text-[10px] font-medium uppercase tracking-wider text-textSecondary">{items.length} sessões · {items.reduce((sum, item) => sum + item.questions, 0)} questões · {items.reduce((sum, item) => sum + item.estimatedMinutes, 0)} min</p></div><div className="space-y-3">{items.map((item) => <article key={item.id} className="history-row sf-disc" style={disciplineColorStyle(item.disciplineName)} data-tone={item.questions > 0 && item.percentage < 70 ? "warning" : /rede|infraestrutura/i.test(item.disciplineName) ? "network" : "primary"}>
-              <div className="history-identity"><span className="history-icon">{item.activityType === "QUESTIONS" ? sessionIcon(item.disciplineName) : <BookOpenCheck size={23}/>}</span><div><p><span>{item.activityType === "CLASS" ? "Videoaula" : item.activityType === "READING" ? "Lei seca" : item.activityType === "PDF_READING" ? "PDF/material" : item.activityType === "REVIEW" ? "Revisão" : "Questões"}</span> {item.disciplineName}</p><h4 title={item.subjectName}>{item.disciplineName} — {item.subjectName}</h4><p className="history-description">{item.notes || item.subjectName}</p></div></div>
-              <div className="history-stats">{item.activityType === "QUESTIONS" || item.activityType === "REVIEW" || item.scope === "GENERAL" ? <><span><BookOpenCheck size={15}/>{item.questions} questões</span><div className="history-accuracy" data-low={item.percentage<70}>{item.percentage < 70 ? <TriangleAlert size={17}/> : <CheckCircle2 size={17}/>}<div>{item.correct} acertos<small>{item.percentage.toFixed(1)}% precisão</small></div><i><b style={{width:`${item.percentage}%`}}/></i></div></>:null}<span><Clock3 size={15}/>{item.estimatedMinutes>=60?`${Math.floor(item.estimatedMinutes/60)}h ${item.estimatedMinutes%60}m`:`${item.estimatedMinutes}m`}</span></div>
-              <details className="history-details"><summary>Ver detalhes <ChevronRight size={14}/></summary><div><p>{item.subjectName}</p>{item.notes?<p>{item.notes}</p>:null}<button type="button" onClick={() => startEdit(item)}>Editar</button><button type="button" onClick={() => deleteSession(item.id)} disabled={deletingId === item.id}>{deletingId === item.id ? "Excluindo..." : "Excluir"}</button></div></details>            </article>)}</div></section>;
-          })}
-          {!pageItems.length ? <p className="sf-surface p-6 text-sm text-textSecondary">Nenhum registro encontrado.</p> : null}
-        </div>
-        <footer className="history-summary"><TrendingUp size={28}/><div><small>Métricas acumuladas</small><p>Total no período: {filtered.reduce((n,s)=>n+s.questions,0)} questões resolvidas · {(filtered.reduce((n,s)=>n+s.estimatedMinutes,0)/60).toFixed(1)}h líquidas estudadas · Média de acertos: {filtered.reduce((n,s)=>n+s.questions,0) ? (filtered.reduce((n,s)=>n+s.correct,0)/filtered.reduce((n,s)=>n+s.questions,0)*100).toFixed(1) : "0.0"}%</p></div><a href="/api/export/csv"><Download size={17}/> Exportar relatório</a></footer>
-        {totalPages > 1 ? <div className="mt-4 flex flex-wrap items-center justify-end gap-1">
-          <button
-            type="button"
-            onClick={() => setPage((value) => Math.max(1, value - 1))}
-            className="min-h-11 min-w-11 rounded-control px-3 text-xs font-bold text-textSecondary hover:bg-primary/10"
-          >
-            {"<"}
-          </button>
-          {Array.from({ length: totalPages })
-            .slice(0, 8)
-            .map((_, index) => {
-              const targetPage = index + 1;
-              const active = targetPage === currentPage;
-              return (
-                <button
-                  key={targetPage}
-                  type="button"
-                  onClick={() => setPage(targetPage)}
-                  className={`min-h-11 min-w-11 rounded-control px-3 text-xs font-bold ${
-                    active ? "bg-primary text-white" : "text-textSecondary hover:bg-primary/10"
-                  }`}
-                >
-                  {targetPage}
-                </button>
-              );
-            })}
-          <button
-            type="button"
-            onClick={() => setPage((value) => Math.min(totalPages, value + 1))}
-            className="min-h-11 min-w-11 rounded-control px-3 text-xs font-bold text-textSecondary hover:bg-primary/10"
-          >
-            {">"}
-          </button>
-        </div> : null}
+        <Link href="/simulados">Simulados →</Link>
       </div>
+      <section className={s.paper} aria-live="polite">
+        <dl className={s.metrics}>
+          <div><dt>Questões</dt><dd>{total.questions}</dd></div>
+          <div><dt>Acertos</dt><dd>{percent(total.correct,total.questions)}</dd></div>
+          <div><dt>Horas líquidas</dt><dd>{hours(total.estimatedMinutes)}</dd></div>
+          <div><dt>Sessões</dt><dd>{filtered.length}</dd></div>
+        </dl>
+      </section>
+      <section className={s.paper}>
+        <div className={s.row}><h2>Sessões registradas</h2><Link href="/semana">Semana →</Link></div>
+        <div className={s.row}>
+          <label className={styles.search}>
+            <span className="sr-only">Filtrar registros por disciplina, assunto ou data</span>
+            <Search size={16}/>
+            <input value={query} onChange={event => {setQuery(event.target.value); setPage(1);}}
+              placeholder="Filtrar por disciplina/assunto/data"/>
+          </label>
+          <div className={s.tabs} role="group" aria-label="Atividades">
+            {[["all","Todas as atividades"],["questions","Questões"],["theory","Teoria"]].map(([id,label]) =>
+              <button key={id} aria-pressed={activityFilter === id} onClick={() => {setActivityFilter(id); setPage(1);}}>{label}</button>)}
+          </div>
+        </div>
+        <div>
+          {pageItems.map(item => <article key={item.id} className={styles.entry}>
+            <div className={styles.identity}>
+              <span className={styles.icon}>{item.activityType === "QUESTIONS" ? sessionIcon(item.disciplineName) : <BookOpenCheck size={20}/>}</span>
+              <div>
+                <b>{item.disciplineName} · <span>{item.subjectName}</span></b>
+                <small>
+                  <time dateTime={item.date} title={formatPtBr(item.date)}>{shortDate(dayKeySaoPaulo(item.date))}</time>
+                  {item.scope === "SUBJECT" && " · Avulsa"} · {{CLASS:"Videoaula", READING:"Lei seca", PDF_READING:"PDF/material", REVIEW:"Revisão", QUESTIONS:"Questões"}[item.activityType]}
+                  {" · "}{hours(item.estimatedMinutes)}
+                  {item.questions > 0 && " · " + item.correct + " certas · " + item.wrong + " erradas"}
+                </small>
+              </div>
+              <strong>{percent(item.correct,item.questions)}</strong>
+            </div>
+            <details className={"history-details " + styles.details}>
+              <summary>Ver detalhes <ChevronRight size={15}/></summary>
+              <div className={s.note}>
+                <div>
+                  <b>{item.subjectName}</b>
+                  <p>{formatPtBr(item.date)} · {item.questions} questões</p>
+                  {item.notes && <p>{item.notes}</p>}
+                </div>
+                <div className={s.row}>
+                  <button type="button" onClick={() => startEdit(item)}><Pencil size={14}/> Editar</button>
+                  <button type="button" onClick={() => deleteSession(item.id)} disabled={deletingId === item.id}>{deletingId === item.id ? "Excluindo..." : "Excluir"}</button>
+                </div>
+              </div>
+            </details>
+          </article>)}
+          {!pageItems.length && <p>Nenhum registro encontrado.</p>}
+        </div>
+        <footer className={s.row}>
+          <a href="/api/export/csv" title="Exportar o guia completo"><Download size={16}/>Exportar relatório</a>
+          {totalPages > 1 && <div className={styles.pages}>
+            <button disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>Anterior</button>
+            <label>Página <select aria-label="Ir para a página" value={currentPage} onChange={event => setPage(Number(event.target.value))}>
+              {Array.from({ length: totalPages }, (_, index) => <option key={index} value={index + 1}>{index + 1}</option>)}
+            </select> de {totalPages}</label>
+            <button disabled={currentPage === totalPages} onClick={() => setPage(currentPage + 1)}>Próxima</button>
+          </div>}
+        </footer>
+      </section>
     </div>
   );
 }

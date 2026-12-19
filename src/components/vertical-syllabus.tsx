@@ -185,7 +185,33 @@ export function SyllabusEditor({ id, version, metadata: initialMetadata, items: 
     if (!dirty) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
+    // Next handles in-app links without firing beforeunload.
+    const guardNavigation = (event: MouseEvent) => {
+      if (!(event.target instanceof Element) || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      const link = event.target.closest("a");
+      const leaving = link && !link.hasAttribute("download") && !link.target &&
+        link.origin === location.origin && !link.pathname.startsWith("/api/") &&
+        !link.getAttribute("href")?.startsWith("#");
+      if ((leaving || event.target.closest("button[data-ends-session]")) &&
+          !window.confirm("Descartar as alterações ainda não salvas?")) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    const guardGuide = (event: SubmitEvent) => {
+      if (event.target instanceof HTMLFormElement && event.target.hasAttribute("data-switch-guide") &&
+          !window.confirm("Trocar de guia e descartar as alterações do edital?")) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    document.addEventListener("click", guardNavigation, true);
+    document.addEventListener("submit", guardGuide, true);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      document.removeEventListener("click", guardNavigation, true);
+      document.removeEventListener("submit", guardGuide, true);
+    };
   }, [dirty]);
 
   function revise(next: SyllabusItem[]) {
@@ -276,8 +302,12 @@ export function SyllabusEditor({ id, version, metadata: initialMetadata, items: 
       }}>{saved.map(entry => <option key={entry.id} value={entry.id}>
         {entry.contest} · {entry.year}{entry.role && ` · ${entry.role}`}{entry.revision && ` · ${entry.revision}`}
       </option>)}</select></label>
-      <Link className="sf-secondary" href="/editais" onClick={event => { if (!leave()) event.preventDefault(); }}>Importar outro edital</Link>
+      <Link className="sf-secondary" href="/editais">Importar outro edital</Link>
     </div>
+
+    {pendingGuide ? <p className={styles.warning}>Ao salvar, a comparação será refeita para o ciclo selecionado e os vínculos manuais do ciclo anterior serão removidos deste edital.</p>
+      : !metadata.studyGuideId ? <p className={styles.warning}>Selecione um ciclo nos dados do edital para calcular cobertura e progresso.</p>
+        : <CoveragePanel rows={rows} importance={importance} />}
 
     <details className={styles.panel}>
       <summary className="cursor-pointer font-semibold">Dados do edital · {initialMetadata.contest}</summary>
@@ -314,10 +344,6 @@ export function SyllabusEditor({ id, version, metadata: initialMetadata, items: 
     {warnings.length > 0 && <aside className={styles.warning} aria-label="Avisos de extração">
       <strong>Revise a extração</strong><ul className="mt-1 list-disc pl-5">{warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>
     </aside>}
-    {pendingGuide ? <p className={styles.warning}>Ao salvar, a comparação será refeita para o ciclo selecionado e os vínculos manuais do ciclo anterior serão removidos deste edital.</p>
-      : !metadata.studyGuideId ? <p className={styles.warning}>Selecione um ciclo nos dados do edital para calcular cobertura e progresso.</p>
-        : <CoveragePanel rows={rows} importance={importance} />}
-
     <section className={styles.panel} aria-labelledby="items-heading">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="items-heading">{gaps ? "O que falta estudar?" : "Conteúdo programático"}</h2>
@@ -348,8 +374,10 @@ export function SyllabusEditor({ id, version, metadata: initialMetadata, items: 
       </div>
       {!visible.length && <p className="py-3 text-textSecondary">Nenhum item para exibir.</p>}
       <fieldset disabled={busy} className="min-w-0">
-        {groups.map(group => <details open className={styles.discipline} key={group.rows[0].item.id}>
-          <summary>{group.discipline} <span>{group.rows.length}</span></summary>
+        {groups.map((group, index) => <details open className={styles.discipline} key={group.rows[0].item.id}>
+          <summary><i style={{ background: "var(--g" + index % 5 + ")" }} />{group.discipline}
+            <span>{group.rows.length} itens{!pendingGuide && metadata.studyGuideId && " · " + coverageSummary(group.rows.map(row => row.result)).studied + " vistos"}</span>
+          </summary>
           <table className={styles.table}>
             <thead><tr><th scope="col">Assunto e detalhes</th><th scope="col">Cobertura</th><th scope="col">Prioridade</th></tr></thead>
             <tbody>{group.rows.map(({ item, result }) =>

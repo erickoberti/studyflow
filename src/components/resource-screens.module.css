@@ -21,9 +21,10 @@
 .resourceText strong { display:block; font-size:15px; font-weight:600; }
 .resourceText span { display:block; margin-top:4px; font-size:13px; line-height:1.5; color:var(--text-secondary); }
 .goals { max-width:1200px; }
-.goals > section:first-of-type { border-left:4px solid rgb(var(--primary-rgb)); padding:24px; }
-.goals > details { border-radius:12px; }
-.goals > details summary { padding:18px 20px; }
+.goals > details > summary { padding:0; color:var(--txt); }
+.goals > details[open] > summary { border-bottom:1px solid var(--bd); padding-bottom:12px; }
+.goals > section[aria-labelledby="week-plan-title"] { border-radius:var(--round); padding:18px; overflow-x:auto; }
+.goals > section[aria-labelledby="week-plan-title"] h2 { font-size:16px; }
 .statistics > section:first-of-type article { padding:20px; border-radius:12px; }
 .statistics :global(.stats-calendar) { display:grid; grid-template-columns:repeat(14,minmax(0,1fr)); gap:8px; max-width:900px; }
 .statistics :global(.stats-calendar) > div { aspect-ratio:auto; min-height:42px; display:flex; flex-direction:column; justify-content:center; }
@@ -33,8 +34,7 @@
 .exams form { padding:24px; }
 .exams :global(.exam-results) { max-height:520px; overflow:auto; }
 .exams :global(.exam-results thead) { position:sticky; top:0; z-index:1; }
-.planning > section { border-radius:12px; }
-.planning > section:nth-of-type(3) { padding:24px; }
+.planning > section:last-child { border-radius:var(--round); padding:18px; }
 .planning :global(.syllabus-list) { max-height:640px; overflow:auto; padding-right:6px; }
 .settings { max-width:1200px; }
 .settings form > section:first-child { padding:20px; }
@@ -68,7 +68,7 @@
  .exams :global(.exam-results td:not(:first-child))::before { content:attr(data-label); display:block; font-size:11px; color:var(--text-secondary); margin-bottom:4px; }
  .exams :global(.exam-results input) { width:100%; }
  .planning :global(.syllabus-list) { max-height:none; padding-right:0; }
- .planning > section:nth-of-type(3) { padding:16px; }
+ .planning > section:last-child { padding:14px; }
  .settings form > section:last-child { bottom:80px; }
  .settings label > div:first-child { min-width:0; }
  .settings label input[type=number] { flex-shrink:0; }
@@ -76,7 +76,6 @@
  .settings :global(.settings-theme-row) { flex-wrap:wrap; gap:12px; }
 }
 .statistics > section:first-of-type article > span { background:var(--surface-elevated); color:var(--text-secondary); font-weight:400; }
-.planning > section:nth-of-type(3) article > div > span { white-space:nowrap; flex-shrink:0; }
 .page.planning select { font-size:12px; min-width:160px; }
 .guides :global(.guide-editor-fields) { grid-template-columns:minmax(0,1fr); }
 .guides :global(.guide-editor-fields > div) { grid-column:1/-1; }

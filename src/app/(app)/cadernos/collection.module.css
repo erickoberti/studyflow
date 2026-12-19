@@ -1,0 +1,29 @@
+.screen { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; color:var(--txt); font-size:13px; overflow-wrap:anywhere; }
+.screen header, .heading, .tabs, .details > div:last-child { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+.screen header, .heading { justify-content:space-between; }
+.screen header p, .heading p, .row small { display:block; font-size:12px; color:var(--minor); margin-top:4px; }
+.screen a, .screen p button { display:inline-flex; align-items:center; gap:5px; color:var(--brand); font-weight:600; }
+.screen a:hover { text-decoration:underline; }
+.screen section, .search { padding:18px; border-radius:var(--round); border:1px solid var(--bd); background:var(--cardbg); box-shadow:var(--shadow); }
+.search { display:flex; align-items:center; gap:10px; padding:0 14px; color:var(--minor); border-radius:11px; }
+.search input { flex:1; min-width:0; color:var(--txt); background:none; min-height:44px; }
+.search input::placeholder { color:var(--minor); }
+.tabs { gap:6px; }
+.tabs button { padding:8px 12px; border:1px solid var(--bd); border-radius:10px; background:var(--cardbg); font-weight:550; }
+.tabs button:hover { background:var(--wash); }
+.tabs button[aria-pressed=true] { background:var(--brand); color:var(--ink); border-color:var(--brand); }
+.heading { margin-bottom:6px; }
+.heading h2 { font-weight:620; font-size:16px; }
+.screen article + article { border-top:1px solid var(--bd); }
+.row { display:grid; width:100%; grid-template-columns:auto minmax(0,1fr) auto auto; text-align:left; align-items:center; gap:12px; padding:14px 0; }
+.row:hover b, .row[aria-expanded=true] b { color:var(--brand); }
+.row[aria-expanded=true] svg { transform:rotate(90deg); }
+.row > span:first-child { font-size:12px; font-weight:600; color:var(--brand); background:var(--wash); padding:5px 10px; border-radius:20px; }
+.details:not([hidden]) { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; padding:2px 0 14px; }
+.details > div:last-child { gap:18px; min-height:38px; }
+@media (max-width:600px) {
+  .screen section { padding:13px; }
+  .row { gap:6px; }
+  .search input { font-size:16px; }
+  .tabs button { font-size:12px; }
+}

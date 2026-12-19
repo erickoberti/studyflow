@@ -279,6 +279,10 @@ export async function POST(request: Request) {
   if (!session?.user?.id) return NextResponse.json({ message: "Não autenticado" }, { status: 401 });
   const body = await request.json().catch(() => null);
   if (!body || !Array.isArray(body.operations)) return NextResponse.json({ message: "Lote inválido." }, { status: 400 });
+  // O cookie define a identidade. A origem do lote deve coincidir antes da primeira gravação.
+  if (body.userId !== session.user.id) {
+    return NextResponse.json({ message: "Confirme a conta e reabra o aplicativo para sincronizar. As alterações continuam no dispositivo." }, { status: 409 });
+  }
   const operations = body.operations as PendingOperation[];
   const ids = new Set<string>();
   for (const operation of operations) {

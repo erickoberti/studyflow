@@ -107,6 +107,10 @@ export async function GET() {
       orderIndex: entry.orderIndex,
       active: entry.active,
     })),
+    // A recuperação de exclusões depende da lista integral deste usuário e guia.
+    // Ao paginar ou limitar a consulta, remova esta garantia.
+    sessionsComplete: true,
+    sessionsCount: sessions.length,
     sessions: sessions.map((session) => ({
       id: session.id,
       cycleEntryId: session.cycleEntryId,

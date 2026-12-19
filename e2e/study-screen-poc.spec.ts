@@ -75,6 +75,15 @@ test("tela Estudar apresenta assunto, modos e execução em desktop e mobile", a
   await page.getByRole("button", { name: "Registrar conteúdo" }).click();
   const finishDialog = page.getByRole("dialog", { name: "Registre o que foi estudado" });
   await expect(finishDialog).toBeVisible();
+  const studyDate = finishDialog.getByLabel("Data do estudo");
+  const today = await studyDate.inputValue();
+  await expect(studyDate).toHaveAttribute("max", today);
+  await finishDialog.getByRole("button", { name: "Ontem", exact: true }).click();
+  const yesterday = new Date(today);
+  yesterday.setUTCDate(yesterday.getUTCDate() - 1);
+  await expect(studyDate).toHaveValue(yesterday.toISOString().slice(0, 10));
+  await finishDialog.getByRole("button", { name: "Hoje", exact: true }).click();
+  await expect(studyDate).toHaveValue(today);
   await expect(finishDialog.getByRole("button", { name: "Videoaula", exact: true })).toHaveAttribute("aria-pressed", "true");
   await finishDialog.getByRole("button", { name: "Fechar" }).click();
   page.once("dialog", (dialog) => dialog.accept());

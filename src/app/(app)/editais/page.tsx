@@ -1,22 +1,28 @@
+import styles from "@/components/vertical-syllabus.module.css";
+import { ArrowRight, ChevronRight, FileText } from "lucide-react";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getCycleTargets, serializeItem } from "@/lib/vertical-syllabus-service";
 import { importanceSchema } from "@/lib/vertical-syllabus";
 import { SyllabusEditor, SyllabusImport } from "@/components/vertical-syllabus";
 
-export default async function EditaisPage({ searchParams }: { searchParams: Promise<{ edital?: string }> }) {
+export default async function EditaisPage({ searchParams }: { searchParams: Promise<{ edital?: string; guia?: string }> }) {
   const user = await requireUser();
-  const { edital } = await searchParams;
+  const { edital, guia } = await searchParams;
   const [guides, saved, currentUser] = await Promise.all([
     prisma.studyGuide.findMany({ where: { userId: user.id }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
     prisma.verticalSyllabus.findMany({
       where: { userId: user.id }, orderBy: { updatedAt: "desc" },
-      select: { id: true, contest: true, role: true, year: true, revision: true },
+      select: { id: true, contest: true, role: true, year: true, revision: true, studyGuideId: true },
     }),
     prisma.user.findUnique({ where: { id: user.id }, select: { activeStudyGuideId: true } }),
   ]);
+  if (!edital && guia === "ativo" && currentUser?.activeStudyGuideId) {
+    const current = saved.filter(item => item.studyGuideId === currentUser.activeStudyGuideId);
+    if (current.length === 1) redirect("/editais?edital=" + encodeURIComponent(current[0].id));
+  }
   const syllabus = edital && typeof edital === "string" && edital.length <= 100
     ? await prisma.verticalSyllabus.findFirst({
         where: { userId: user.id, id: edital },
@@ -31,11 +37,11 @@ export default async function EditaisPage({ searchParams }: { searchParams: Prom
   const activeGuideId = currentUser?.activeStudyGuideId ?? "";
   const targets = syllabus?.studyGuideId ? await getCycleTargets(user.id, syllabus.studyGuideId) : [];
 
-  return <div className="space-y-6">
+  return <div className={styles.screen}>
     <header>
-      <p className="text-sm font-medium text-primary">Editais</p>
-      <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Edital Verticalizado</h1>
-      <p className="mt-2 text-textSecondary">Revise o conteúdo programático e compare cada assunto com seu ciclo.</p>
+      <div><h1>Edital Verticalizado</h1>
+      <p>Compare os assuntos do edital com seu ciclo de estudos.</p></div>
+      {(!syllabus || syllabus.studyGuideId === activeGuideId) && <Link href="/cadernos">Ver cadernos <ArrowRight size={15} /></Link>}
     </header>
     {syllabus ? <SyllabusEditor
       key={syllabus.id + ":" + syllabus.version}
@@ -49,11 +55,11 @@ export default async function EditaisPage({ searchParams }: { searchParams: Prom
       importance={importanceSchema.safeParse(syllabus.importance).data ?? []}
       guides={guides} targets={targets} saved={saved}
     /> : <>
-      {saved.length > 0 && <section className="rounded-card border bg-surface p-4 sm:p-6">
+      {saved.length > 0 && <section className={styles.panel}>
         <h2 className="text-lg font-semibold">Editais salvos</h2>
         <ul className="mt-3 divide-y">{saved.map(item => <li key={item.id}>
-          <Link className="block py-3 font-medium hover:text-primary" href={`/editais?edital=${item.id}`}>
-            {item.contest} · {item.year}{item.role && ` · ${item.role}`}{item.revision && ` · ${item.revision}`}
+          <Link className={styles.entry} href={`/editais?edital=${item.id}`}>
+            <FileText size={18} /><span><b>{item.contest}</b><small>{item.year}{item.role && ` · ${item.role}`}{item.revision && ` · ${item.revision}`}</small></span><ChevronRight size={16} />
           </Link>
         </li>)}</ul>
       </section>}

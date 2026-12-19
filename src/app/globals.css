@@ -1,45 +1,288 @@
-﻿@tailwind base;
+@tailwind base;
 @tailwind components;
 @tailwind utilities;
 
+/* Horizonte RC1. Paleta padrão: azul grafite. */
 :root {
-  --background: #f7f7f2; --foreground: #1b1b23;
-  --surface: #ffffff; --surface-elevated: #f0f0f6;
-  --surface-rgb: 255 255 255; --elevated-rgb: 240 240 246;
-  --foreground-rgb: 27 27 35; --primary-rgb: 4 120 87;
-  --navigation-rgb: 4 120 87;
-  --accent: #047857; --on-primary: #ffffff;
-  --secondary-rgb: 89 88 101; --success-rgb: 6 117 84;
-  --warning-rgb: 146 84 14; --critical-rgb: 180 35 50;
-  --text-secondary: #595865; --border: #e6e6ec;
-  --track: #ececf2;
-  --radius-card: 16px; --radius-feature: 20px;
+  --bg: #f3f5f7;
+  --cardbg: #fff;
+  --rail: #fbfcfd;
+  --txt: #192334;
+  --minor: #566376;
+  --bd: #dfe4ea;
+  --brand: #59509d;
+  --ink: #fff;
+  --wash: #eeedf7;
+  --tone: #766fad;
+  --warm: #a04a2b;
+  --sun: #cf8964;
+  --g0: #815c9d;
+  --g1: #406594;
+  --g2: #975623;
+  --g3: #a44b65;
+  --g4: #356b85;
+  --hero: #e9eef4;
+  --sky: #9db9d9;
+  --orb: #fff7dc;
+  --horizon: #ffcfaa;
+  --distant: #cca5a0;
+  --ridge: #988aa2;
+  --mid: #657e9b;
+  --near: #455d79;
+  --fir: #273e58;
+  --river: #8faec1;
+  --disc: var(--cardbg);
+  --heroink: var(--txt);
+  --face: Georgia,"Times New Roman",serif;
+  --round: 16px;
+  --shadow: 0 2px 4px #29354705;
+  --surface-rgb: 255 255 255;
+  --foreground-rgb: 25 35 52;
+  --secondary-rgb: 86 99 118;
+  --navigation-rgb: 89 80 157;
+  --elevated-rgb: 238 237 247;
+  --primary-rgb: 89 80 157;
 }
-.dark {
+:root.dark {
   color-scheme: dark;
-  --background: #0f1017; --foreground: #f1f1f6;
-  --surface: #181a24; --surface-elevated: #242633;
-  --surface-rgb: 24 26 36; --elevated-rgb: 36 38 51;
-  --foreground-rgb: 241 241 246; --primary-rgb: 52 211 153;
-  --navigation-rgb: 52 211 153;
-  --accent: #6ee7b7; --on-primary: #0f1017;
-  --secondary-rgb: 163 163 181; --success-rgb: 52 211 153;
-  --warning-rgb: 251 191 36; --critical-rgb: 248 113 113;
-  --text-secondary: #a3a3b5; --border: #2a2c3b;
-  --track: #262836;
+  --bg: #10151e;
+  --rail: #151b25;
+  --cardbg: #1b232f;
+  --txt: #f1f4f8;
+  --minor: #afbdcd;
+  --bd: #2e3947;
+  --brand: #b7b0ef;
+  --ink: #201d3a;
+  --wash: #302f48;
+  --tone: #a29ad8;
+  --warm: #edb18e;
+  --sun: #d89475;
+  --g0: #bfa2d9;
+  --g1: #91b5df;
+  --g2: #e1af78;
+  --g3: #d990aa;
+  --g4: #81c2dc;
+  --hero: #212d3f;
+  --sky: #334967;
+  --orb: #ffebc5;
+  --horizon: #eaa484;
+  --distant: #b47e81;
+  --ridge: #786985;
+  --mid: #465c7a;
+  --near: #314664;
+  --fir: #162538;
+  --river: #7292b2;
+  --shadow: none;
+  --surface-rgb: 27 35 47;
+  --foreground-rgb: 241 244 248;
+  --secondary-rgb: 175 189 205;
+  --navigation-rgb: 183 176 239;
+  --elevated-rgb: 48 47 72;
+  --primary-rgb: 101 89 163;
 }
-/* Texto sobre a cor principal: no tema escuro o verde é claro, então o texto fica escuro. */
-.dark :is([class~="bg-primary"], [class~="bg-navigation"])[class~="text-white"],
-.dark :is([class~="bg-primary"], [class~="bg-navigation"]) [class~="text-white"] { color: var(--on-primary); }
-/* Cor por matéria: o componente define --disc (tema claro) e --disc-dark (tema escuro) via disciplineColorStyle(). */
-.sf-disc { --d: var(--disc, rgb(var(--primary-rgb))); }
-.dark .sf-disc { --d: var(--disc-dark, var(--accent)); }
-.sf-disc-dot { display: inline-block; flex-shrink: 0; width: 10px; height: 10px; border-radius: 3px; background: var(--d); }
-.sf-disc-tag { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 99px; font-size: 12px; font-weight: 600; color: var(--foreground); background: color-mix(in srgb, var(--d) 16%, transparent); }
-.sf-disc-tag::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--d); }
-.sf-disc-badge { display: grid; place-items: center; flex-shrink: 0; width: 40px; height: 40px; border-radius: 12px; font-size: 13px; font-weight: 700; color: #ffffff; background: var(--d); }
-.dark .sf-disc-badge { color: #0f1017; }
-.sf-disc .sf-progress > span { background: var(--d); }
+:root[data-palette="1"],
+:root:not([data-palette]) {
+  --bg: #f2f4f6;
+  --cardbg: #fff;
+  --rail: #fafbfc;
+  --txt: #1c252d;
+  --minor: #576372;
+  --bd: #dee3e8;
+  --brand: #285e92;
+  --ink: #fff;
+  --wash: #e4effb;
+  --tone: #477eb3;
+  --hero: #e6eff7;
+  --sky: #85afdc;
+  --orb: #fff4d8;
+  --horizon: #f6d6b6;
+  --distant: #c2acaa;
+  --ridge: #8fa2be;
+  --mid: #6586a8;
+  --near: #426488;
+  --fir: #264464;
+  --river: #94b9d6;
+  --surface-rgb: 255 255 255;
+  --foreground-rgb: 28 37 45;
+  --secondary-rgb: 87 99 114;
+  --navigation-rgb: 40 94 146;
+  --elevated-rgb: 228 239 251;
+  --primary-rgb: 40 94 146;
+}
+:root.dark[data-palette="1"],
+:root.dark:not([data-palette]) {
+  --bg: #131518;
+  --rail: #191c20;
+  --cardbg: #202429;
+  --txt: #f4f5f6;
+  --minor: #b1bbc6;
+  --bd: #333940;
+  --brand: #9fc9f5;
+  --ink: #10273e;
+  --wash: #243b51;
+  --tone: #86b5e5;
+  --hero: #252f3a;
+  --sky: #234361;
+  --orb: #fff8dd;
+  --horizon: #daa88c;
+  --distant: #977c81;
+  --ridge: #69748b;
+  --mid: #495f79;
+  --near: #314965;
+  --fir: #152434;
+  --river: #628db1;
+  --surface-rgb: 32 36 41;
+  --foreground-rgb: 244 245 246;
+  --secondary-rgb: 177 187 198;
+  --navigation-rgb: 159 201 245;
+  --elevated-rgb: 36 59 81;
+  --primary-rgb: 43 96 150;
+}
+:root[data-palette="2"] {
+  --bg: #f4f2ee;
+  --cardbg: #fffefa;
+  --rail: #fcfaf7;
+  --txt: #312a28;
+  --minor: #6b615b;
+  --bd: #e2dcd6;
+  --brand: #994524;
+  --ink: #fff;
+  --wash: #f8e8dd;
+  --tone: #b6613d;
+  --sun: #8d8eb4;
+  --hero: #f4eae1;
+  --sky: #b6b4c8;
+  --orb: #fff4d5;
+  --horizon: #ffd4ad;
+  --distant: #d69e89;
+  --ridge: #ad796e;
+  --mid: #825f65;
+  --near: #594c59;
+  --fir: #36303c;
+  --river: #c6948b;
+  --surface-rgb: 255 254 250;
+  --foreground-rgb: 49 42 40;
+  --secondary-rgb: 107 97 91;
+  --navigation-rgb: 153 69 36;
+  --elevated-rgb: 248 232 221;
+  --primary-rgb: 153 69 36;
+}
+:root.dark[data-palette="2"] {
+  --bg: #1a1819;
+  --rail: #201e20;
+  --cardbg: #272526;
+  --txt: #f8f3ee;
+  --minor: #c5bbb3;
+  --bd: #3d3837;
+  --brand: #efae82;
+  --ink: #331d0f;
+  --wash: #453126;
+  --tone: #dc996d;
+  --sun: #a3a4d0;
+  --hero: #352c30;
+  --sky: #514154;
+  --orb: #fff0cc;
+  --horizon: #f4ac82;
+  --distant: #c77d6a;
+  --ridge: #94595a;
+  --mid: #754957;
+  --near: #533c46;
+  --fir: #2a222a;
+  --river: #bc7c68;
+  --surface-rgb: 39 37 38;
+  --foreground-rgb: 248 243 238;
+  --secondary-rgb: 197 187 179;
+  --navigation-rgb: 239 174 130;
+  --elevated-rgb: 69 49 38;
+  --primary-rgb: 155 75 44;
+}
+:root {
+  --round: 14px;
+  --danger: #a63842;
+  --right: #396a9b;
+  --wrong: #b3533e;
+  --sun: #cf8265;
+}
+:root.dark {
+  --danger: #ff9997;
+  --right: #9cc7f7;
+  --wrong: #ffab91;
+  --sun: #db9273;
+}
+:root[data-palette="3"] {
+  --bg: #f7f4f4;
+  --rail: #fffafa;
+  --cardbg: #fff;
+  --bd: #e8dfe0;
+  --txt: #2b2024;
+  --minor: #665a60;
+  --brand: #b03244;
+  --tone: #bc4757;
+  --wash: #f8e4e7;
+  --hero: #f5e9eb;
+  --sky: #d09ca3;
+  --orb: #fffae6;
+  --horizon: #ffcb9e;
+  --distant: #c78580;
+  --ridge: #ac6668;
+  --mid: #854858;
+  --near: #60384a;
+  --fir: #362638;
+  --river: #c28281;
+  --surface-rgb: 255 255 255;
+  --foreground-rgb: 43 32 36;
+  --secondary-rgb: 102 90 96;
+  --navigation-rgb: 176 50 68;
+  --elevated-rgb: 248 228 231;
+  --primary-rgb: 176 50 68;
+}
+:root.dark[data-palette="3"] {
+  --bg: #161517;
+  --rail: #1d1b1f;
+  --cardbg: #242327;
+  --bd: #3a363c;
+  --txt: #fbf6f6;
+  --minor: #c7bcc2;
+  --brand: #ff9291;
+  --tone: #ee8183;
+  --ink: #370f18;
+  --wash: #4b292f;
+  --hero: #35262f;
+  --sky: #493044;
+  --orb: #ffe8ca;
+  --horizon: #ff9576;
+  --distant: #bc666d;
+  --ridge: #893f56;
+  --mid: #623046;
+  --near: #452639;
+  --fir: #241c2c;
+  --river: #be6673;
+  --surface-rgb: 36 35 39;
+  --foreground-rgb: 251 246 246;
+  --secondary-rgb: 199 188 194;
+  --navigation-rgb: 255 146 145;
+  --elevated-rgb: 75 41 47;
+  --primary-rgb: 176 50 68;
+}
+:root {
+  --background: var(--bg);
+  --foreground: var(--txt);
+  --surface: var(--cardbg);
+  --surface-elevated: var(--wash);
+  --text-secondary: var(--minor);
+  --border: var(--bd);
+  --accent: var(--brand);
+  --radius-card: var(--round);
+  --radius-feature: 16px;
+  --success-rgb: 6 117 84;
+  --warning-rgb: 146 84 14;
+  --critical-rgb: 166 56 66;
+}
+:root.dark {
+  --success-rgb: 93 210 174;
+  --warning-rgb: 251 191 36;
+  --critical-rgb: 255 153 151;
+}
 @layer components {
   .sf-surface { @apply rounded-card bg-surface; }
   .sf-chip { @apply inline-flex items-center gap-1.5 rounded-control bg-elevated px-2.5 py-1 text-xs font-medium; }
@@ -113,7 +356,7 @@ select:disabled {
   cursor: not-allowed;
 }
 
-.sf-progress { height: 8px; border-radius: 99px; background: var(--track); overflow: hidden; }
+.sf-progress { height: 7px; border-radius: 99px; background: var(--surface-elevated); overflow: hidden; }
 .sf-progress > span { display: block; height: 100%; border-radius: inherit; background: rgb(var(--primary-rgb)); transition: width .2s ease; }
 .sf-tec-reference { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); font-size: 13px; }
 .sf-tec-reference > svg { flex-shrink: 0; color: var(--accent); }
@@ -150,3 +393,25 @@ main a[class*="rounded"][class*="px-"]:not([class*="flex"]):not([class*="grid"])
   }
 }
 
+
+main.sf-content, main .sf-content { font-variant-numeric: tabular-nums; }
+main.sf-content h1, main .sf-content h1 {
+  font-family: var(--face);
+  font-weight: 600;
+  letter-spacing: -.04em;
+  text-wrap: balance;
+  font-size: clamp(1.625rem, 2.4vw, 2.25rem);
+  line-height: 1.15;
+}
+.sf-content .sf-surface { border: 1px solid var(--bd); box-shadow: var(--shadow); }
+.sf-content .sf-primary { background: var(--brand); color: var(--ink); }
+.sf-content .sf-primary:hover { background: color-mix(in srgb, var(--brand) 90%, var(--txt)); }
+:where(a, button, input, select, textarea, summary):focus-visible { outline-color: var(--brand); }
+.sf-disc { --d: var(--disc, rgb(var(--primary-rgb))); }
+.dark .sf-disc { --d: var(--disc-dark, var(--accent)); }
+.sf-disc-dot { display: inline-block; flex-shrink: 0; width: 10px; height: 10px; border-radius: 3px; background: var(--d); }
+.sf-disc-tag { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 99px; font-size: 12px; font-weight: 600; color: var(--foreground); background: color-mix(in srgb, var(--d) 16%, transparent); }
+.sf-disc-tag::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--d); }
+.sf-disc-badge { display: grid; place-items: center; flex-shrink: 0; width: 40px; height: 40px; border-radius: 12px; font-size: 13px; font-weight: 700; color: #ffffff; background: var(--d); }
+.dark .sf-disc-badge { color: #0f1017; }
+.sf-disc .sf-progress > span { background: var(--d); }

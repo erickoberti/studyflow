@@ -2,7 +2,7 @@
   @apply min-w-0 rounded-card border bg-surface p-4 sm:p-6;
 }
 .panel h2 {
-  @apply mb-2 text-lg font-semibold;
+  font-weight:620; font-size:16px; margin-bottom:6px;
 }
 .fields {
   @apply mt-3 grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-4;
@@ -27,10 +27,10 @@
   @apply mt-3 border-danger/30 bg-danger/10;
 }
 .metrics {
-  @apply my-4 grid gap-3 sm:grid-cols-3;
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); margin:18px 0;
 }
 .metrics > div {
-  @apply rounded-control border bg-elevated px-4 py-3;
+  border-left:1px solid var(--bd); padding-inline:14px;
 }
 .metrics strong {
   @apply text-2xl font-semibold;
@@ -61,7 +61,7 @@
   @apply mb-2 overflow-hidden rounded-control border;
 }
 .discipline > summary {
-  @apply cursor-pointer break-words bg-elevated px-3 py-3 font-semibold;
+  cursor:pointer; padding:14px; font-weight:600; background:var(--bg);
 }
 .discipline > summary span {
   @apply ml-2 text-xs text-textSecondary;
@@ -101,4 +101,34 @@
 }
 .save {
   @apply sticky bottom-16 z-10 space-y-2 rounded-card border bg-surface p-3 shadow-sm lg:bottom-2;
+}
+
+.screen { display:grid; grid-template-columns:minmax(0,1fr); gap:14px; color:var(--txt); overflow-wrap:anywhere; font-size:14px; }
+.screen header { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:10px; }
+.screen header p { color:var(--minor); margin-top:4px; font-size:13px; }
+.screen header a { display:inline-flex; align-items:center; gap:6px; color:var(--brand); font-size:13px; font-weight:600; }
+.screen .panel, .screen .save { border-color:var(--bd); border-radius:var(--round); box-shadow:var(--shadow); background:var(--cardbg); padding:18px; }
+.screen details.panel { padding-block:12px; }
+.entry { display:grid; grid-template-columns:20px minmax(0,1fr) 16px; gap:12px; align-items:center; padding:13px 0; font-size:13px; }
+.entry small { display:block; color:var(--minor); font-size:12px; }
+.entry:hover, .entry svg { color:var(--brand); }
+.metrics > div:first-child { border:none; padding-left:0; }
+.metrics p { font-size:12px; }
+.metrics strong { font-size:22px; letter-spacing:-.04em; }
+.screen progress { accent-color:var(--brand); }
+.discipline i { display:inline-block; width:9px; height:9px; border-radius:50%; margin:0 8px; }
+.discipline summary:hover, .table tr:hover > th, .table tr:hover > td:not(.itemDetails) { background:var(--wash); }
+.table { font-size:13px; }
+.screen .badge, .statuses span { border-radius:16px; font-size:11px; }
+.screen .badge[data-status=COVERED], .statuses span[data-status=COVERED] { color:var(--brand); background:var(--wash); }
+.screen .field, .screen .fields label { max-width:100%; font-size:13px; }
+.screen input:not([type=checkbox],[type=radio]), .screen textarea, .screen select { background:var(--bg); color:var(--txt); border-color:var(--bd); min-height:42px; }
+@media(max-width:600px) {
+  .screen .panel, .screen .save { padding:12px; }
+  .metrics > div { padding-inline:7px; }
+  .metrics strong { font-size:18px; }
+  .metrics p, .screen .badge, .table thead { font-size:10px; }
+  .table th, .table td { padding-inline:3px; }
+  .table { font-size:12px; }
+  .screen .badge { padding-inline:4px; }
 }

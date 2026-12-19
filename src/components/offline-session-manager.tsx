@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { acceptServerDeletionState } from "@/lib/offline/sync";
+import type { OfflineStudySession } from "@/lib/offline/types";
 import { deleteOfflineSession, getOfflineSnapshot, subscribeOfflineStore, updateOfflineSession } from "@/lib/offline/store";
 import { expandOfflineEntry, getActiveOfflineGuide, getDisciplineMap, getOfflineCycleEntries, getSubjectMap } from "@/lib/offline/selectors";
 
@@ -26,6 +28,7 @@ function dayKeySaoPaulo(dateIso: string) {
 export function OfflineSessionManager() {
   const [snapshot, setSnapshot] = useState(getOfflineSnapshot());
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [resolvingId, setResolvingId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [form, setForm] = useState({
     scope: "SUBJECT" as "CYCLE" | "SUBJECT" | "GENERAL",
@@ -46,6 +49,7 @@ export function OfflineSessionManager() {
   useEffect(() => subscribeOfflineStore(() => setSnapshot(getOfflineSnapshot())), []);
 
   const activeGuide = getActiveOfflineGuide(snapshot);
+  const failedDeletions = snapshot.sessions.filter((item) => item.syncStatus === "pending_delete" && item.syncError && item.guideId === activeGuide?.id);
   const subjectMap = getSubjectMap(snapshot);
   const disciplineMap = getDisciplineMap(snapshot);
   const availableEntries = useMemo(
@@ -62,8 +66,8 @@ export function OfflineSessionManager() {
   );
 
   const sessions = useMemo(
-    () => snapshot.sessions.filter((session) => session.syncStatus !== "pending_delete"),
-    [snapshot.sessions],
+    () => snapshot.sessions.filter((session) => session.syncStatus !== "pending_delete" && session.guideId === activeGuide?.id),
+    [snapshot.sessions, activeGuide?.id],
   );
 
   const filtered = useMemo(() => {
@@ -85,7 +89,7 @@ export function OfflineSessionManager() {
   }, [availableEntries, disciplineMap, query, sessions, subjectMap]);
 
   function startEdit(id: string) {
-    const session = snapshot.sessions.find((item) => item.id === id);
+    const session = sessions.find((item) => item.id === id);
     if (!session) return;
     setEditingId(id);
     setForm({
@@ -103,6 +107,10 @@ export function OfflineSessionManager() {
 
   function save() {
     if (!editingId) return;
+    if (!sessions.some((session) => session.id === editingId)) {
+      toast.error("Volte ao guia do registro antes de salvar.");
+      return;
+    }
     if (hasQuestions && (![form.correct, form.wrong, questions].every(Number.isSafeInteger) || form.correct < 0 || form.wrong < 0)) {
       toast.error("Acertos e erros devem ser números inteiros e não negativos.");
       return;
@@ -134,11 +142,45 @@ export function OfflineSessionManager() {
     if (editingId === id) {
       setEditingId(null);
     }
-    toast.success("Registro removido da base local.");
+    toast.success("Exclusão registrada neste dispositivo.");
+  }
+
+  async function resolveDeletion(item: OfflineStudySession) {
+    if (!snapshot.user || resolvingId) return;
+    setResolvingId(item.id);
+    try {
+      const restored = await acceptServerDeletionState(snapshot.user.id, item);
+      toast.success(restored ? "Registro restaurado com os dados do servidor." : "O servidor confirmou a ausência do registro.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Falha ao consultar o registro.");
+    } finally {
+      setResolvingId(null);
+    }
   }
 
   return (
     <div className="space-y-5 pb-10">
+      {snapshot.sessions.some((item) => !item.guideId && item.syncStatus !== "synced") && (
+        <p role="status" className="rounded-xl border p-3 text-sm">Há registros antigos sem guia confirmado. Eles continuam neste dispositivo. Abra o guia de origem com conexão para conferir o histórico.</p>
+      )}
+      {failedDeletions.length > 0 && (
+        <section aria-label="Exclusões não confirmadas" className="rounded-2xl border border-amber-500/40 bg-surface p-4">
+          <h2 className="font-semibold">Exclusões não confirmadas</h2>
+          <p className="mt-1 text-sm">Ao aceitar a versão do servidor, você cancela a exclusão local. O registro volta ao histórico se ainda existir no servidor.</p>
+          <ul className="mt-3 divide-y">
+            {failedDeletions.map((item) => (
+              <li key={item.id} className="space-y-2 py-3 text-sm">
+                <p className="font-medium">{formatPtBr(item.date)} · {subjectMap.get(item.subjectId ?? "")?.name ?? item.notes ?? item.serverId} · {item.estimatedMinutes} min</p>
+                <p>{item.syncError}</p>
+                <button type="button" disabled={resolvingId !== null} onClick={() => resolveDeletion(item)}
+                  className="rounded-xl border border-primary/40 px-3 py-2 font-semibold text-primary disabled:opacity-60">
+                  {resolvingId === item.id ? "Consultando…" : "Consultar e aceitar a versão do servidor"}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {editingId ? (
         <section className="rounded-3xl border border-slate-200 bg-surface p-5 shadow-sm dark:border-white/5 dark:bg-slate-950/70">
           <h2 className="text-lg font-semibold">Editar registro local</h2>
@@ -270,6 +312,7 @@ export function OfflineSessionManager() {
                       <span className="rounded-full bg-slate-100 px-3 py-1 text-[11px] font-semibold uppercase text-slate-700 dark:bg-elevated dark:text-slate-200">
                         {session.syncStatus}
                       </span>
+                      {session.syncError && <p className="mt-1 text-xs text-rose-700 dark:text-rose-300">{session.syncError}</p>}
                     </td>
                     <td className="py-3 text-right">
                       <button

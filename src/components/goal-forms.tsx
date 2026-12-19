@@ -1,6 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { Settings2 } from "lucide-react";
+import ui from "./horizon-resources.module.css";
 import { useFormStatus } from "react-dom";
 import { addManualDailyGoal, saveDailyReflection, toggleManualDailyGoal, updateDailyGoalSettings } from "@/app/goals-actions";
 import type { DailyGoalsData } from "@/lib/daily-goals-service";
@@ -8,6 +10,28 @@ import type { DailyGoalsData } from "@/lib/daily-goals-service";
 const weekdays = [[1, "Seg"], [2, "Ter"], [3, "Qua"], [4, "Qui"], [5, "Sex"], [6, "Sáb"], [7, "Dom"]] as const;
 
 function Submit({ children }: { children: React.ReactNode }) { const { pending } = useFormStatus(); return <button disabled={pending} className="min-h-11 rounded-control bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-primary/90 disabled:cursor-wait disabled:opacity-60">{pending ? "Salvando…" : children}</button>; }
+
+function openGoalSettings() {
+  const panel = document.getElementById("ajustar-plano");
+  if (!(panel instanceof HTMLDetailsElement)) return;
+  panel.open = true;
+  panel.querySelector("summary")?.focus({ preventScroll:true });
+  panel.scrollIntoView({ block:"start" });
+}
+
+export function GoalSettingsButton() {
+  useEffect(() => {
+    const followAnchor = () => {
+      if (window.location.hash === "#ajustar-plano") openGoalSettings();
+    };
+    followAnchor();
+    window.addEventListener("hashchange", followAnchor);
+    return () => window.removeEventListener("hashchange", followAnchor);
+  }, []);
+  return <button type="button" onClick={openGoalSettings} aria-controls="ajustar-plano" className={ui.outline}>
+    <Settings2 size={16} aria-hidden /> Ajustar metas
+  </button>;
+}
 
 export function GoalSettingsForm({ data }: { data: DailyGoalsData }) {
   const [dailyMinutes, setDailyMinutes] = useState(data.weekdayTargets.target.minutes);

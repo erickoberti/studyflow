@@ -1,15 +1,46 @@
-import shell from "@/components/official-shell.module.css";
-import visual from "@/components/resource-screens.module.css";
 import Link from "next/link";
-import { CalendarDays, BarChart3, BookOpen, CalendarClock, CheckCircle2, ChevronRight, ClipboardCheck, FileText, FolderKanban, History, ListChecks, Settings, Target } from "lucide-react";
+import { BookOpen, CalendarDays, CalendarRange, ChartNoAxesCombined, ChevronRight, ClipboardCheck, Compass, FileText, Flag, FolderKanban, History, ListChecks, Settings2, Target, Timer, type LucideIcon } from "lucide-react";
+import styles from "./resources.module.css";
 
-const items = [{ href: "/semana", label: "Semana", detail: "Planner da semana com o que foi feito e o que vem", icon: CalendarDays }, { href: "/editais", label: "Editais", detail: "Edital Verticalizado e cobertura do ciclo", icon: FileText }, { href: "/base", label: "Disciplinas", detail: "Matérias e assuntos do guia", icon: BookOpen }, { href: "/debug/ciclo?simular=200", label: "Verificar ciclo", detail: "Cobertura, sequência e projeção até a prova", icon: CheckCircle2 }, { href: "/registros", label: "Histórico", detail: "Aulas, questões e tempo estudado", icon: ListChecks }, { href: "/metas", label: "Metas", detail: "Foco de hoje e consistência", icon: Target }, { href: "/revisao", label: "Revisões", detail: "Pendências e histórico", icon: History }, { href: "/estatisticas", label: "Estatísticas", detail: "Evolução e desempenho", icon: BarChart3 }, { href: "/simulados", label: "Simulados", detail: "Resultados separados", icon: ClipboardCheck }, { href: "/planejamento", label: "Planejamento", detail: "Edital e rota até a prova", icon: CalendarClock }, { href: "/guias", label: "Guias", detail: "Concursos e planos separados", icon: FolderKanban }, { href: "/configuracoes", label: "Configurações", detail: "Preferências do guia", icon: Settings }];
+type Destination = [string, string, string, LucideIcon];
+const sections: [string, Destination[]][] = [
+  ["Organização", [
+    ["/guias", "Guias", "Concursos e planos separados", FolderKanban],
+    ["/base", "Matérias", "Disciplinas e assuntos", BookOpen],
+    ["/planejamento", "Planejamento", "Rota até a prova", CalendarRange],
+    ["/metas", "Metas", "Ritmo diário e semanal", Target],
+  ]],
+  ["Acompanhamento", [
+    ["/simulados", "Simulados", "Resultados por prova", ClipboardCheck],
+    ["/debug/ciclo?simular=200", "Verificar ciclo", "Sequência e carga horária", ListChecks],
+    ["/registros", "Histórico", "Sessões e tempo estudado", History],
+    ["/estatisticas", "Desempenho", "Estatísticas e evolução", ChartNoAxesCombined],
+  ]],
+  ["Referência e ajustes", [
+    ["/concurso", "Concurso", "Prova e datas importantes", Flag],
+    ["/configuracoes", "Configurações", "Aparência e preferências", Settings2],
+    ["/editais", "Edital", "Tópicos e cobertura", FileText],
+    ["/revisao", "Revisões", "Agenda de revisão", CalendarDays],
+  ]],
+  ["Estudo", [
+    ["/registro", "Estudar", "Sessão do ciclo ou avulsa", Timer],
+    ["/cadernos", "Cadernos", "Assuntos e referências", Compass],
+  ]],
+];
+
 export default function MorePage() {
-  return <div className={`${shell.screen} ${visual.page} ${visual.more}`}>
-    <header><span className={visual.eyebrow}>Seu espaço de estudo</span><h1>Mais recursos</h1><p>Organize seu plano, acompanhe os resultados e ajuste suas preferências.</p></header>
-    <nav aria-label="Mais recursos" className={visual.resourceGrid}>{items.map((item) => {
-      const Icon = item.icon;
-      return <Link key={item.href} href={item.href} className={visual.resourceLink}><span className={visual.resourceIcon}><Icon size={20}/></span><span className={visual.resourceText}><strong>{item.label}</strong><span>{item.detail}</span></span><ChevronRight size={18} className="shrink-0 text-textSecondary"/></Link>;
-    })}</nav>
+  return <div className={styles.page}>
+    <h1>Mais recursos</h1>
+    {sections.map(([title, links]) => <section key={title}>
+      <h2>{title}</h2>
+      <nav aria-label={title}>
+        {links.map(([href, label, detail, Icon]) =>
+          <Link key={href} href={href} prefetch={false}>
+            <i><Icon aria-hidden size={19}/></i>
+            <span><strong>{label}</strong><small>{detail}</small></span>
+            <ChevronRight size={16} aria-hidden />
+          </Link>)}
+      </nav>
+    </section>)}
   </div>;
 }

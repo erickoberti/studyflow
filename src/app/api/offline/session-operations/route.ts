@@ -7,8 +7,11 @@ import { CycleConflictError, cycleService } from "@/lib/cycle-service";
 import { canonicalSessionOperationPayload, claimOfflineOperation, completeOfflineOperation, failOfflineOperation } from "@/lib/offline-operation-ledger";
 import { prisma } from "@/lib/prisma";
 import { createGeneralReviewSession, createStandaloneStudySession, formatSaoPauloStudyInput } from "@/lib/standalone-study-session";
+import { studyDayKey } from "@/lib/study-insights";
+import { studyDaySchema } from "@/lib/study-day-schema";
 
 const payloadSchema = z.object({
+  studyDay: studyDaySchema.optional(), finishedAt: z.string().datetime().nullable().optional(),
   localSessionId: z.string().min(1), serverSessionId: z.string().nullable(), serverVersion: z.number().int().nullable(),
   mode: z.enum(["CYCLE", "AVULSO"]), scope: z.enum(["SUBJECT", "GENERAL"]).optional(), disciplineId: z.string().min(1).nullable(), subjectId: z.string().min(1).nullable(),
   cycleEntryId: z.string().nullable(), status: z.enum(["ACTIVE", "PAUSED", "FINISHED", "CANCELLED"]).optional(), startedAt: z.string(), accumulatedSeconds: z.number().int().min(0),
@@ -53,7 +56,7 @@ async function executeOperation(userId: string, operation: z.infer<typeof operat
   if (operation.type === "RESUME_SESSION") return { operationId: operation.operationId, session: await cycleService.resume(userId, operation.studyGuideId, payload.serverSessionId, payload.serverVersion) };
   if (operation.type === "CANCEL_SESSION") return { operationId: operation.operationId, ...(await cycleService.cancel(userId, operation.studyGuideId, payload.serverSessionId, payload.serverVersion)) };
   if (payload.questions < 0 || payload.correct + payload.wrong !== payload.questions) throw new Error("A finalização exige resultados consistentes.");
-  return { operationId: operation.operationId, ...(await cycleService.finish(userId, operation.studyGuideId, payload.serverSessionId, payload.serverVersion, { questions: payload.questions, correct: payload.correct, minutes: Math.max(1, Math.round(payload.accumulatedSeconds / 60)), activityType: payload.activityType ?? "QUESTIONS", advanceCycle: payload.advanceCycle ?? true, notes: notes(payload), date: new Date(payload.date) })) };
+  return { operationId: operation.operationId, ...(await cycleService.finish(userId, operation.studyGuideId, payload.serverSessionId, payload.serverVersion, { questions: payload.questions, correct: payload.correct, minutes: Math.max(1, Math.round(payload.accumulatedSeconds / 60)), activityType: payload.activityType ?? "QUESTIONS", advanceCycle: payload.advanceCycle ?? true, notes: notes(payload), date: new Date(payload.date), studyDay: payload.studyDay, recordedAt: payload.finishedAt ? new Date(payload.finishedAt) : undefined })) };
 }
 
 export async function POST(request: Request) {
@@ -65,7 +68,13 @@ export async function POST(request: Request) {
   if (operation.userId !== auth.user.id) return NextResponse.json({ message: "A operação pertence a outro usuário." }, { status: 403 });
   const ownsGuide = await prisma.studyGuide.count({ where: { id: operation.studyGuideId, userId: auth.user.id } });
   if (!ownsGuide) return NextResponse.json({ message: "O guia da operação não pertence ao usuário autenticado." }, { status: 403 });
-  const canonicalPayload = canonicalSessionOperationPayload({ type: operation.type, mode: operation.payload.mode, scope: operation.payload.scope, disciplineId: operation.payload.disciplineId, subjectId: operation.payload.subjectId, timerRunning: operation.payload.status !== "PAUSED", sessionId: operation.payload.serverSessionId, version: operation.payload.serverVersion, questions: operation.payload.questions, correct: operation.payload.correct, minutes: Math.max(1, Math.round(operation.payload.accumulatedSeconds / 60)), activityType: operation.payload.activityType, advanceCycle: operation.payload.advanceCycle, notes: notes(operation.payload), date: operation.payload.date });
+  if (operation.type === "FINISH_SESSION") {
+    const day = operation.payload.studyDay ?? studyDayKey(new Date(operation.payload.date));
+    if (day > studyDayKey(new Date()) || (operation.payload.finishedAt && day > studyDayKey(new Date(operation.payload.finishedAt)))) {
+      return NextResponse.json({ message: "A data do estudo não pode ser futura." }, { status: 400 });
+    }
+  }
+  const canonicalPayload = canonicalSessionOperationPayload({ type: operation.type, mode: operation.payload.mode, scope: operation.payload.scope, disciplineId: operation.payload.disciplineId, subjectId: operation.payload.subjectId, timerRunning: operation.payload.status !== "PAUSED", sessionId: operation.payload.serverSessionId, version: operation.payload.serverVersion, questions: operation.payload.questions, correct: operation.payload.correct, minutes: Math.max(1, Math.round(operation.payload.accumulatedSeconds / 60)), activityType: operation.payload.activityType, advanceCycle: operation.payload.advanceCycle, notes: notes(operation.payload), date: operation.payload.date, studyDay: operation.payload.studyDay });
   const claim = await claimOfflineOperation({ operationId: operation.operationId, userId: auth.user.id, studyGuideId: operation.studyGuideId, type: operation.type, payload: canonicalPayload });
   if (claim.kind === "REPLAY") return NextResponse.json({ ...(claim.response as object), idempotentReplay: true });
   if (claim.kind === "PENDING") return NextResponse.json({ operationId: operation.operationId, pending: true }, { status: 202 });

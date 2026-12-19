@@ -24,7 +24,7 @@ export default withPWA({
   skipWaiting: true,
   clientsClaim: true,
   cleanupOutdatedCaches: true,
-  reloadOnOnline: true,
+  reloadOnOnline: false,
   cacheOnFrontEndNav: false,
   cacheStartUrl: false,
   dynamicStartUrl: false,

@@ -3,67 +3,161 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { signOut, useSession } from "next-auth/react";
-import { clearOfflineAccess } from "@/lib/offline/store";
-import { CalendarDays,
-  ChevronDown,
-  BookOpen,
-  BookOpenCheck,
-  FileText,
-  LayoutDashboard,
-  ListChecks,
-  Menu,
-  LogOut,
-  Route,
-  Repeat2,
-  Settings,
-  UserCircle2,
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useTheme } from "next-themes";
+import {
+  CalendarDays, Bookmark, BookOpen, BookOpenCheck, ChartNoAxesColumn, Check, ChevronDown, Compass,
+  History, Keyboard, LayoutGrid, ListChecks, LogOut, Maximize2, Menu, Minimize2,
+  Moon, PanelLeftClose, PanelLeftOpen, Repeat2, Route, Settings, Sun, X,
 } from "lucide-react";
-import { cn } from "@/lib/cn";
-import { ThemeToggle } from "@/components/theme-toggle";
-import { BrandLogo } from "@/components/brand-logo";
+import { clearOfflineAccess } from "@/lib/offline/store";
 import { StudyGuideIcon } from "@/components/study-guide-icon";
 import { selectStudyGuideAction } from "@/app/actions";
+import { AppearanceContext, PaletteChooser, ShellTheme, useShellPreferences } from "./shell-preferences";
+import styles from "./app-shell.module.css";
 
-const links = [
-  { href: "/dashboard", label: "Painel", icon: LayoutDashboard },
-  { href: "/semana", label: "Semana", icon: CalendarDays },
-  { href: "/registro", label: "Estudar", icon: BookOpenCheck },
-  { href: "/ciclo", label: "Ciclo", icon: Route },
-  { href: "/base", label: "Matérias", icon: BookOpen },
-  { href: "/registros", label: "Histórico", icon: ListChecks },
-  { href: "/revisao", label: "Revisões", icon: Repeat2 },
-  { href: "/editais", label: "Editais", icon: FileText },
-  { href: "/mais", label: "Mais recursos", icon: Menu },
+type Guide = { id: string; name: string; icon: string; color: string };
+type ShellProps = {
+  examCountdown?: { days: number; date: string } | null;
+  children: ReactNode;
+  currentGuide?: Guide;
+  guideOptions?: Guide[];
+  currentUser: { id: string; name?: string | null; email?: string | null };
+};
+
+const now = { href: "/dashboard", label: "Agora", icon: Compass };
+const study = { href: "/registro", label: "Estudar", icon: BookOpenCheck };
+const cycle = { href: "/ciclo", label: "Ciclo", icon: Route };
+const week = { href: "/semana", label: "Semana", icon: CalendarDays };
+const notes = { href: "/erros", label: "Meus erros", icon: Bookmark };
+const more = { href: "/mais", label: "Mais recursos", icon: LayoutGrid };
+const groups = [
+  { title: "", links: [now, week, cycle] },
+  { title: "Estudo", links: [
+    { href: "/cadernos", label: "Cadernos", icon: BookOpen },
+    { href: "/editais", label: "Edital", icon: ListChecks },
+    { href: "/revisao", label: "Revisões", icon: Repeat2 },
+    notes,
+    study,
+  ] },
+  { title: "Análise", links: [
+    { href: "/registros", label: "Histórico", icon: History },
+    { href: "/estatisticas", label: "Desempenho", icon: ChartNoAxesColumn },
+  ] },
+  { title: "Mais", links: [more] },
 ];
+const mobile = [now, week, cycle, { ...notes, label: "Erros" }, { ...more, label: "Mais" }];
+const destinations = ["/guias", "/configuracoes", ...groups.flatMap(group => group.links.map(link => link.href))];
 
-// O celular mantém os mesmos atalhos de antes; a Semana fica no menu lateral e em "Mais".
-const mobileLinks = [...links.filter(link => ["/dashboard", "/registro", "/ciclo", "/base"].includes(link.href)), { href: "/mais", label: "Mais", icon: Menu }];
+function GuideSelector({ current, options }: { current?: Guide; options: Guide[] }) {
+  const selector = useRef<HTMLDetailsElement>(null);
+  function close() {
+    if (selector.current) selector.current.open = false;
+  }
+  useEffect(() => {
+    function dismiss(event: Event) {
+      if (event.target instanceof Node && !selector.current?.contains(event.target)) close();
+    }
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("focusin", dismiss);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("focusin", dismiss);
+    };
+  }, []);
 
-function isActivePath(pathname: string, href: string) {
-  return pathname === href || pathname.startsWith(`${href}/`);
+  if (!current) return <Link className={styles.guideLink} href="/guias">Gerenciar guias</Link>;
+  return (
+    <details ref={selector} className={styles.selector} onKeyDown={event => {
+      if (event.key === "Escape" && selector.current?.open) {
+        event.preventDefault();
+        close();
+        selector.current.querySelector("summary")?.focus();
+      }
+    }}>
+      <summary aria-label={`Guia ativo: ${current.name}. Selecionar guia`} title={current.name}>
+        <span>{current.name}</span><ChevronDown size={15} />
+      </summary>
+      <div className={styles.options}>
+        {options.map(guide => (
+          <form data-switch-guide key={guide.id} action={selectStudyGuideAction} onSubmit={close}>
+            <input type="hidden" name="studyGuideId" value={guide.id} />
+            <button type="submit" aria-current={guide.id === current.id ? "true" : undefined}>
+              <StudyGuideIcon icon={guide.icon} /><span>{guide.name}</span>
+              {guide.id === current.id && <Check size={16} />}
+            </button>
+          </form>
+        ))}
+        <Link href="/guias" onClick={close}>Gerenciar guias</Link>
+      </div>
+    </details>
+  );
 }
 
-export function AppShell({
-  children,
-  currentGuide,
-  guideOptions = [],
-  currentUser,
-  examCountdown = null,
-}: {
-  children: React.ReactNode;
-  currentGuide?: { id: string; name: string; icon: string; color: string };
-  guideOptions?: Array<{ id: string; name: string; icon: string; color: string }>;
-  currentUser?: { name?: string | null; email?: string | null };
-  examCountdown?: { days: number; date: string } | null;
-}) {
+export function AppShell(props: ShellProps) {
+  const scope = "studyflow:horizonte:" + props.currentUser.id;
+  return (
+    <ShellTheme key={scope} scope={scope}>
+      <ShellContent {...props} scope={scope} />
+    </ShellTheme>
+  );
+}
+
+function ShellContent({ children, examCountdown, currentGuide, guideOptions = [], currentUser, scope }: ShellProps & { scope: string }) {
   const pathname = usePathname();
   const router = useRouter();
   const { data: session } = useSession();
-  const userName = session?.user?.name ?? currentUser?.name ?? "Usuário";
-  const userEmail = session?.user?.email ?? currentUser?.email ?? "-";
+  const userName = session?.user?.name ?? currentUser.name ?? "Usuário";
+  const userEmail = session?.user?.email ?? currentUser.email;
+  const initials = userName.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join("").toUpperCase();
+  const { resolvedTheme, setTheme } = useTheme();
+  const preferences = useShellPreferences(scope);
+  const { collapsed, palette, enableKeys, update } = preferences;
+  const drawer = useRef<HTMLDialogElement>(null);
+  const shortcuts = useRef<HTMLDialogElement>(null);
+  const [focused, setFocused] = useState(false);
+  const home = pathname === now.href;
+  if (!home && focused) setFocused(false);
+  const focus = home && focused;
+  const current = destinations.find(path => pathname === path || pathname.startsWith(path + "/")) ?? more.href;
+  const mobileCurrent = mobile.some(link => link.href === current) ? current : more.href;
+  const foldLabel = collapsed ? "Expandir menu" : "Recolher menu";
+  const focusLabel = focus ? "Sair do foco" : "Modo foco";
+  const FocusIcon = focus ? Minimize2 : Maximize2;
+  const FoldIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
 
+  useEffect(() => {
+    const wide = window.matchMedia("(min-width: 1024px)");
+    function closeDrawer() { drawer.current?.close(); }
+    wide.addEventListener("change", closeDrawer);
+    return () => wide.removeEventListener("change", closeDrawer);
+  }, []);
 
+  useEffect(() => {
+    drawer.current?.close();
+    shortcuts.current?.close();
+  }, [pathname]);
 
+  useEffect(() => {
+    function keydown(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.metaKey || event.ctrlKey) return;
+      if (document.querySelector('dialog[open], [aria-modal="true"], details[open]')) return;
+      if (event.target instanceof Element && event.target.closest("input,textarea,select,[contenteditable],[role=textbox]")) return;
+      const key = event.key.toLowerCase();
+      if (!enableKeys && key !== "escape") return;
+      if (key === "?" && !focus) shortcuts.current?.showModal();
+      else if (key === "f" && home) setFocused(!focus);
+      else if (key === "escape" && focus) setFocused(false);
+      else if (key === "t") setTheme(resolvedTheme === "dark" ? "light" : "dark");
+      else if (key === "m" && !focus) {
+        if (window.matchMedia("(min-width: 1024px)").matches) update({ collapsed: !collapsed });
+        else drawer.current?.showModal();
+      } else return;
+      event.preventDefault();
+    }
+    document.addEventListener("keydown", keydown);
+    return () => document.removeEventListener("keydown", keydown);
+  }, [home, focus, collapsed, enableKeys, update, resolvedTheme, setTheme]);
 
   async function handleSignOut() {
     try {
@@ -75,47 +169,114 @@ export function AppShell({
     }
   }
 
-  return (
-    <div className="min-h-screen bg-backgroundLight text-textPrimary dark:bg-backgroundDark">
-      <a href="#main-content" className="sr-only z-[200] rounded-control bg-primary px-4 py-2 text-white focus:not-sr-only focus:fixed focus:left-4 focus:top-4">Pular para o conteúdo</a>
-      <div className="grid min-h-screen lg:grid-cols-[260px_minmax(0,1fr)]">
-        <aside className="sticky top-0 hidden h-dvh border-r bg-surface lg:flex lg:flex-col">
-          <div className="px-6 py-7">
-            <div className="mb-8 flex items-center gap-3"><BrandLogo className="h-9 w-9 rounded-control object-cover" /><div><p className="font-[family-name:var(--font-jakarta)] text-lg font-bold tracking-tight">StudyFlow</p><p className="text-[11px] text-textSecondary">Um estudo de cada vez.</p></div></div>
-            <p className="mb-3 text-xs font-medium text-textSecondary">Sua rotina</p>
-            <nav className="space-y-1" aria-label="Navegação principal">
-              {links.map((item) => { const Icon = item.icon; const active = isActivePath(pathname, item.href) || (item.href === "/mais" && !links.some((link) => link.href !== "/mais" && isActivePath(pathname, link.href))); return <Link key={item.href} href={item.href} aria-current={active ? "page" : undefined} className={cn("flex min-h-11 items-center gap-3 rounded-control px-3 text-sm transition-colors", active ? "bg-primary/15 font-semibold text-textPrimary" : "text-textSecondary hover:bg-elevated hover:text-textPrimary")}><Icon size={17} />{item.label}</Link>; })}
-            </nav>
-          </div>
-          {examCountdown ? <section className="mx-5 mt-auto rounded-feature bg-[#1b1b23] p-4 text-white dark:border dark:border-white/10 dark:bg-[#0f2a22]" aria-label="Contagem regressiva para a prova">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6ee7b7]">Contagem regressiva</p>
-            <p className="mt-2 font-[family-name:var(--font-jakarta)] text-3xl font-extrabold tracking-tight">{examCountdown.days === 0 ? "Hoje" : `${examCountdown.days} ${examCountdown.days === 1 ? "dia" : "dias"}`}</p>
-            <p className="mt-1 text-xs text-[#c9c9d6]">até a prova · {examCountdown.date}</p>
-          </section> : null}
-          <div className={cn("border-t p-5", examCountdown ? "mt-4" : "mt-auto")}><div className="flex items-center gap-3 rounded-control bg-elevated p-3"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-control bg-primary text-white"><UserCircle2 size={18} /></span><div className="min-w-0 flex-1"><p className="truncate text-xs font-semibold">{userName}</p><p className="truncate text-[10px] text-textSecondary">{userEmail}</p></div><button type="button" onClick={handleSignOut} aria-label="Sair" title="Sair" className="grid w-11 shrink-0 place-items-center rounded-control text-textSecondary hover:text-primary"><LogOut size={16} /></button></div></div>
-        </aside>
-        <div className="flex min-w-0 flex-col">
-          <header className="sticky top-0 z-40 border-b bg-surface/95 px-4 backdrop-blur-md dark:bg-backgroundDark/95 md:px-8">
-            <div className="flex h-16 min-w-0 items-center gap-2 sm:gap-3">
-              <BrandLogo className="h-8 w-8 shrink-0 rounded-control object-cover lg:hidden" />
-              {currentGuide ? <details className="relative min-w-0 flex-1 sm:flex-none">
-                <summary aria-label={"Guia ativo: " + currentGuide.name + ". Selecionar guia"} className="flex min-w-0 list-none cursor-pointer items-center justify-center gap-2 rounded-control bg-elevated px-2 text-xs font-medium sm:px-3">
-                  <StudyGuideIcon icon={currentGuide.icon} className="hidden h-4 w-4 shrink-0 text-primary sm:block" /><span className="max-w-[130px] truncate sm:max-w-[230px]">{currentGuide.name}</span><ChevronDown size={13} className="shrink-0" />
-                </summary>
-                <div className="absolute left-0 z-20 mt-2 w-[min(300px,calc(100vw-80px))] rounded-card border bg-surface p-2 shadow-lg">{guideOptions.map((guide) => <form key={guide.id} action={selectStudyGuideAction}><input type="hidden" name="studyGuideId" value={guide.id} /><button className={cn("flex w-full items-center gap-3 rounded-control px-3 text-left text-sm",guide.id === currentGuide.id ? "bg-primary/10 font-semibold text-primary" : "hover:bg-elevated")}><StudyGuideIcon icon={guide.icon} className="h-4 w-4 shrink-0" /><span className="truncate">{guide.name}</span></button></form>)}<Link href="/guias" className="sf-secondary mt-2 w-full">Gerenciar guias</Link></div>
-              </details> : null}
-              <div id="connection-status-slot" className="shrink-0" />
-              {pathname === "/registro" ? <Link href="/registros" className="hidden min-h-11 shrink-0 items-center rounded-control border px-3 text-xs font-medium sm:inline-flex">Ver sessões</Link> : null}
-              <div className="ml-auto shrink-0"><ThemeToggle /></div>
-              <Link href="/configuracoes" aria-label="Configurações" className="hidden h-11 w-11 place-items-center rounded-control bg-elevated text-textSecondary hover:text-primary sm:grid"><Settings size={17} /></Link>
-            </div>
-          </header>
-          <div id="connection-banner-slot" />
-          <main id="main-content" tabIndex={-1} className="sf-content mx-auto w-full max-w-[1440px] flex-1 px-4 py-6 pb-28 outline-none md:px-8 md:py-8 lg:pb-8">{children}</main>
+  const keyPreference = (
+    <label className={styles.keySetting}>
+      <input type="checkbox" checked={enableKeys} onChange={event => update({ enableKeys: event.target.checked })} />
+      Ativar atalhos de teclado
+    </label>
+  );
+  const swatches = <PaletteChooser value={palette} onSelect={palette => update({ palette })} />;
+  const brand = (
+    <Link className={styles.logo} href="/dashboard" aria-label="StudyFlow" onClick={() => drawer.current?.close()}>
+      <i aria-hidden="true" /><span>Study<em>Flow</em></span>
+    </Link>
+  );
+
+  function navigation(inDrawer: boolean) {
+    function close() { if (inDrawer) drawer.current?.close(); }
+    return (
+      <>
+        <div className={styles.identity}>
+          {brand}
+          {inDrawer && <button type="button" aria-label="Fechar menu" onClick={close}><X size={20} /></button>}
         </div>
+        <nav className={styles.links} aria-label="Navegação principal">
+          <Link prefetch={false} href="/guias" aria-label={`Guias · ${currentGuide?.name ?? "Gerenciar guias"}`}
+            title={currentGuide?.name ?? "Guias"} onClick={close} aria-current={current === "/guias" ? "page" : undefined}>
+            <StudyGuideIcon icon={currentGuide?.icon ?? "book-open"} />
+            <span>Guias{currentGuide && <small>{currentGuide.name}</small>}</span>
+          </Link>
+          {groups.map(group => (
+            <div key={group.title}>
+              {group.title && <p>{group.title}</p>}
+              {group.links.map(({ href, label, icon: Icon }) => (
+                <Link key={href} href={href === "/editais" ? "/editais?guia=ativo" : href} prefetch={false} aria-label={label} title={label} onClick={close}
+                  aria-current={current === href ? "page" : undefined}>
+                  <Icon /><span>{label}</span>
+                </Link>
+              ))}
+            </div>
+          ))}
+        </nav>
+        {examCountdown && (inDrawer || !collapsed) && <Link href="/concurso" className={styles.countdown} onClick={close} title={examCountdown.date}>
+          {examCountdown.days === 0 ? "Prova hoje" : examCountdown.days === 1 ? "Prova amanhã" : "Prova em " + examCountdown.days + " dias"}
+        </Link>}
+        {inDrawer && <div className={styles.drawerAppearance}>Paleta{swatches}</div>}
+        {inDrawer && keyPreference}
+        <div className={styles.profile}>
+          <Link href="/configuracoes" title={userEmail ?? "Configurações"} aria-label="Configurações"
+            aria-current={current === "/configuracoes" ? "page" : undefined} onClick={close}>
+            <b>{initials}</b>
+            <span>{userName}<small><Settings size={13} /> Ajustes</small></span>
+          </Link>
+          <button type="button" data-ends-session title="Sair" aria-label="Sair" onClick={handleSignOut}><LogOut size={17} /></button>
+        </div>
+      </>
+    );
+  }
+
+  return (
+    <div className={styles.shell} data-collapsed={collapsed} data-focus={focus}>
+      <a href="#main-content" className="sr-only z-[200] rounded-control bg-primary px-4 py-2 text-white focus:not-sr-only focus:fixed focus:left-4 focus:top-4">Pular para o conteúdo</a>
+      {!focus && <aside className={styles.rail} id="main-navigation">{navigation(false)}</aside>}
+      <dialog ref={drawer} aria-label="Menu" className={styles.drawer} onClick={event => {
+        if (event.target === drawer.current) drawer.current?.close();
+      }}>
+        <div className={styles.drawerInner}>{navigation(true)}</div>
+      </dialog>
+      <div className={styles.page}>
+        <header className={styles.header}>
+          {focus ? brand : <>
+            <button type="button" className={styles.menu} aria-label="Abrir menu" aria-haspopup="dialog"
+              onClick={() => drawer.current?.showModal()}><Menu size={21} /></button>
+            <button type="button" className={styles.fold} onClick={() => update({ collapsed: !collapsed })}
+              aria-expanded={!collapsed} aria-controls="main-navigation" aria-label={foldLabel} title={foldLabel}><FoldIcon size={18} /></button>
+            <div className={styles.mobileLogo}>{brand}</div>
+            <GuideSelector current={currentGuide} options={guideOptions} />
+          </>}
+          <div id="connection-status-slot" className={styles.connection} />
+          {pathname === "/registro" && <Link href="/registros" className={styles.history}>Ver sessões</Link>}
+          {home && <button type="button" className={styles.focusButton} aria-label={focusLabel} title={focusLabel}
+            onClick={() => setFocused(!focus)}><FocusIcon size={16} /><span>{focusLabel}</span></button>}
+          {!focus && <>
+            <button className={styles.keys} type="button" title="Atalhos de teclado" aria-label="Atalhos de teclado"
+              aria-haspopup="dialog" onClick={() => shortcuts.current?.showModal()}><Keyboard size={18} /></button>
+            {swatches}
+          </>}
+          <button type="button" data-theme-toggle="" aria-label="Alternar tema" className={styles.theme} onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}>
+            <span><Moon size={16} /><span><span className="sr-only">Ativar modo </span>Escuro</span></span>
+            <span><Sun size={16} /><span><span className="sr-only">Ativar modo </span>Claro</span></span>
+          </button>
+        </header>
+        <div id="connection-banner-slot" />
+        <main id="main-content" tabIndex={-1} className={"sf-content " + styles.content}><AppearanceContext.Provider value={preferences}>{children}</AppearanceContext.Provider></main>
       </div>
-      <nav aria-label="Navegação móvel" className="fixed inset-x-0 bottom-0 z-50 grid grid-cols-5 border-t bg-surface/95 px-1 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">{mobileLinks.map((item) => { const Icon=item.icon; const active=isActivePath(pathname,item.href) || (item.href === "/mais" && !mobileLinks.slice(0, 4).some(link => isActivePath(pathname, link.href))); return <Link key={item.href} href={item.href} aria-current={active ? "page" : undefined} className={cn("relative flex h-16 min-w-0 flex-col items-center justify-center gap-1 px-1 text-[10px]",active ? "font-semibold text-primary after:absolute after:bottom-2 after:h-0.5 after:w-5 after:rounded-full after:bg-primary" : "text-textSecondary")}><Icon size={19} /><span className="truncate">{item.label}</span></Link>; })}</nav>
+      {!focus && <nav aria-label="Navegação móvel" className={styles.dock}>
+        {mobile.map(({ href, label, icon: Icon }) => (
+          <Link key={href} href={href} prefetch={false} aria-current={mobileCurrent === href ? "page" : undefined}>
+            <Icon size={19} /><span>{label}</span>
+          </Link>
+        ))}
+      </nav>}
+      <dialog className={styles.shortcuts} aria-label="Atalhos de teclado" ref={shortcuts}>
+        <div><strong>Atalhos de teclado</strong><button type="button" aria-label="Fechar atalhos" onClick={() => shortcuts.current?.close()}><X size={18} /></button></div>
+        <p>Alternar menu <kbd>M</kbd></p>
+        <p>Mudar tema <kbd>T</kbd></p>
+        <p>Modo foco em Agora <kbd>F</kbd></p>
+        <p>Mostrar atalhos <kbd>?</kbd></p>
+        <p>Fechar ou sair do foco <kbd>Esc</kbd></p>
+        {keyPreference}
+      </dialog>
     </div>
   );
 }
-
