@@ -1,5 +1,5 @@
 import { currentStudyStreak } from "@/lib/study-insights";
-import type { OfflineSettings, OfflineSnapshot, OfflineStudySession } from "@/lib/offline/types";
+import type { OfflineSettings, OfflineSnapshot } from "@/lib/offline/types";
 import { expandOfflineEntry, getDisciplineMap, getOfflineCycleEntries, getSubjectMap } from "@/lib/offline/selectors";
 import { selectCurrentCycleEntry } from "@/lib/cycle-engine";
 
@@ -32,9 +32,9 @@ function activeEntries(snapshot: OfflineSnapshot) {
     .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry?.subject.active && entry.subject.discipline.active));
 }
 
-function activeSessions(sessions: OfflineStudySession[]) {
-  return sessions
-    .filter((session) => session.syncStatus !== "pending_delete")
+function activeSessions(snapshot: OfflineSnapshot) {
+  return snapshot.sessions
+    .filter((session) => session.syncStatus !== "pending_delete" && (session.guideId === undefined || session.guideId === snapshot.activeGuideId))
     .sort((a, b) => {
       const byDate = new Date(b.date).getTime() - new Date(a.date).getTime();
       if (byDate !== 0) return byDate;
@@ -44,7 +44,7 @@ function activeSessions(sessions: OfflineStudySession[]) {
 
 export function getOfflineNextSuggestion(snapshot: OfflineSnapshot) {
   const entries = activeEntries(snapshot);
-  const sessions = activeSessions(snapshot.sessions).filter((session) => session.scope === "CYCLE" || (!session.scope && !!session.cycleEntryId));
+  const sessions = activeSessions(snapshot).filter((session) => session.scope === "CYCLE" || (!session.scope && !!session.cycleEntryId));
 
   if (!entries.length || entries[0].programFinished) {
     return { last: null, next: null };
@@ -67,7 +67,7 @@ export function getOfflineNextSuggestion(snapshot: OfflineSnapshot) {
 }
 
 export function getOfflineDashboard(snapshot: OfflineSnapshot) {
-  const sessions = activeSessions(snapshot.sessions);
+  const sessions = activeSessions(snapshot);
   const settings: OfflineSettings = snapshot.settings ?? {
     targetPercentage: 80,
     dailyQuestionsGoal: 30,

@@ -68,6 +68,7 @@ export type OfflineSessionSyncStatus =
 export type OfflineStudySession = {
   id: string;
   serverId: string | null;
+  guideId?: string | null;
   cycleEntryId: string | null;
   subjectId?: string | null;
   scope?: "CYCLE" | "SUBJECT" | "GENERAL";
@@ -83,6 +84,7 @@ export type OfflineStudySession = {
   updatedAt: string;
   syncStatus: OfflineSessionSyncStatus;
   syncError: string | null;
+  deleteNeedsReview?: boolean;
 };
 
 export type OfflineSnapshot = {

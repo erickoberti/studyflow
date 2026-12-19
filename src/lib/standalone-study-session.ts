@@ -1,13 +1,14 @@
 import type { Prisma } from "@prisma/client";
 import { recalculateSubjectProgress } from "@/lib/subject-progress";
-
-export const STUDY_TIME_ZONE = "America/Sao_Paulo";
+import { parseSaoPauloStudyDate } from "@/lib/study-date";
+export { formatSaoPauloStudyInput, parseSaoPauloStudyDate, STUDY_TIME_ZONE } from "@/lib/study-date";
 
 export type StandaloneStudyInput = {
   userId: string;
   studyGuideId: string;
   disciplineId: string;
   subjectId: string;
+  reviewId?: string;
   date: string;
   time: string;
   correct: number;
@@ -30,54 +31,6 @@ export type GeneralReviewInput = {
   notes?: string | null;
 };
 
-function zonedParts(value: Date) {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: STUDY_TIME_ZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(value);
-  const part = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((item) => item.type === type)?.value);
-  return { year: part("year"), month: part("month"), day: part("day"), hour: part("hour"), minute: part("minute"), second: part("second") };
-}
-
-export function formatSaoPauloStudyInput(value: Date) {
-  const parts = zonedParts(value);
-  const pad = (part: number) => String(part).padStart(2, "0");
-  return { date: `${parts.year}-${pad(parts.month)}-${pad(parts.day)}`, time: `${pad(parts.hour)}:${pad(parts.minute)}` };
-}
-
-export function parseSaoPauloStudyDate(date: string, time: string, now = new Date()) {
-  const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
-  const timeMatch = /^(\d{2}):(\d{2})$/.exec(time);
-  if (!dateMatch || !timeMatch) throw new Error("Informe uma data e um horário válidos.");
-
-  const desired = {
-    year: Number(dateMatch[1]), month: Number(dateMatch[2]), day: Number(dateMatch[3]),
-    hour: Number(timeMatch[1]), minute: Number(timeMatch[2]), second: 0,
-  };
-  if (desired.month < 1 || desired.month > 12 || desired.day < 1 || desired.day > 31 || desired.hour > 23 || desired.minute > 59)
-    throw new Error("Informe uma data e um horário válidos.");
-
-  const desiredAsUtc = Date.UTC(desired.year, desired.month - 1, desired.day, desired.hour, desired.minute, 0);
-  let instant = new Date(desiredAsUtc);
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const actual = zonedParts(instant);
-    const actualAsUtc = Date.UTC(actual.year, actual.month - 1, actual.day, actual.hour, actual.minute, actual.second);
-    instant = new Date(instant.getTime() + desiredAsUtc - actualAsUtc);
-  }
-
-  const confirmed = zonedParts(instant);
-  if (Object.entries(desired).some(([key, value]) => confirmed[key as keyof typeof confirmed] !== value))
-    throw new Error("A data informada não existe no fuso horário de São Paulo.");
-  if (instant.getTime() > now.getTime() + 60_000) throw new Error("A sessão não pode ser registrada em uma data futura.");
-  return instant;
-}
-
 export function formatStandaloneNotes(difficulty: StandaloneStudyInput["difficulty"], notes?: string | null) {
   const detail = notes?.trim();
   return detail ? `[${difficulty}] ${detail}` : `[${difficulty}]`;
@@ -89,7 +42,7 @@ export async function createStandaloneStudySession(
   now = new Date(),
 ) {
   const questions = input.correct + input.wrong;
-  const activityType = input.activityType ?? "QUESTIONS";
+  const activityType = input.reviewId !== undefined ? "REVIEW" : input.activityType ?? "QUESTIONS";
   if (activityType === "QUESTIONS" && questions <= 0) throw new Error("Informe ao menos um acerto ou erro.");
   if (input.correct < 0 || input.wrong < 0) throw new Error("Acertos e erros não podem ser negativos.");
   if (!Number.isInteger(input.estimatedMinutes) || input.estimatedMinutes <= 0) throw new Error("Informe uma duração válida em minutos.");
@@ -104,6 +57,20 @@ export async function createStandaloneStudySession(
   if (!subject) throw new Error("O assunto não pertence à disciplina selecionada ou está inativo.");
 
   const sessionDate = parseSaoPauloStudyDate(input.date, input.time, now);
+  if (input.reviewId !== undefined) {
+    // A transação que cria o estudo também reserva a ocorrência. Uma segunda
+    // tentativa não pode encerrar outro intervalo nem duplicar a sessão.
+    const { count } = await tx.reviewSchedule.updateMany({
+      where: {
+        id: input.reviewId, userId: input.userId, studyGuideId: input.studyGuideId,
+        subjectId: subject.id, status: "PENDING",
+      },
+      data: { status: "COMPLETED", completedAt: sessionDate },
+    });
+    if (count !== 1) {
+      throw new Error("A revisão já foi atendida ou está indisponível neste guia. Confira o histórico antes de registrar outra sessão.");
+    }
+  }
   const created = await tx.studySession.create({
     data: {
       userId: input.userId,

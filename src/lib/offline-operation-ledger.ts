@@ -16,11 +16,11 @@ export function hashOfflineOperation(value: unknown) {
 
 export function canonicalSessionOperationPayload(input: {
   type: string; mode?: string; scope?: string; disciplineId?: string | null; subjectId?: string | null; sessionId?: string | null;
-  version?: number | null; timerRunning?: boolean; questions?: number; correct?: number; minutes?: number; activityType?: string; advanceCycle?: boolean; notes?: string; date?: string;
+  version?: number | null; timerRunning?: boolean; questions?: number; correct?: number; minutes?: number; activityType?: string; advanceCycle?: boolean; notes?: string; date?: string; studyDay?: string;
 }) {
   if (input.type === "START_SESSION") return input.mode === "AVULSO" ? { mode: input.mode, disciplineId: input.disciplineId, subjectId: input.subjectId, timerRunning: input.timerRunning ?? true } : { mode: "CYCLE", timerRunning: input.timerRunning ?? true };
   if (input.type === "CREATE_STANDALONE_SESSION") return { mode: "AVULSO", ...(input.scope === "GENERAL" ? { scope: "GENERAL" } : {}), disciplineId: input.disciplineId, subjectId: input.subjectId, questions: input.questions, correct: input.correct, minutes: input.minutes, notes: input.notes, date: input.date };
-  return { sessionId: input.sessionId, version: input.version, ...(input.type === "FINISH_SESSION" ? { questions: input.questions, correct: input.correct, minutes: input.minutes, activityType: input.activityType ?? "QUESTIONS", advanceCycle: input.advanceCycle ?? true, notes: input.notes } : {}) };
+  return { sessionId: input.sessionId, version: input.version, ...(input.type === "FINISH_SESSION" ? { questions: input.questions, correct: input.correct, minutes: input.minutes, activityType: input.activityType ?? "QUESTIONS", advanceCycle: input.advanceCycle ?? true, notes: input.notes, ...(input.studyDay === undefined ? {} : { studyDay: input.studyDay }) } : {}) };
 }
 
 export type OperationClaim =
@@ -57,4 +57,33 @@ export async function completeOfflineOperation(recordId: string, version: number
 
 export async function failOfflineOperation(recordId: string, version: number, input: { conflict: boolean; message: string }) {
   await prisma.offlineOperation.updateMany({ where: { id: recordId, version, status: "SYNCING" }, data: { status: input.conflict ? "CONFLICT" : "FAILED", lastError: input.message, version: { increment: 1 } } });
+}
+
+// Keep validation, unique reservation, record and receipt in a single transaction.
+// A racing insert fails on the unique key before writing another study session.
+export async function createLegacySessionOnce(
+  tx: Prisma.TransactionClient,
+  input: { operationId: string; userId: string; studyGuideId: string; payload: unknown },
+  create: (tx: Prisma.TransactionClient) => Promise<{ id: string }>,
+) {
+  const { operationId, userId, studyGuideId } = input;
+  const type = "LEGACY_CREATE_SESSION";
+  const payloadHash = hashOfflineOperation({ type, payload: input.payload });
+  const existing = await tx.offlineOperation.findUnique({ where: { operationId } });
+  if (existing) {
+    if (existing.userId !== userId || existing.studyGuideId !== studyGuideId ||
+        existing.type !== type || existing.payloadHash !== payloadHash || existing.status !== "COMPLETED") {
+      return null;
+    }
+    const receipt = existing.response as { operationId?: string; id?: string } | null;
+    if (receipt?.operationId !== operationId || typeof receipt.id !== "string" || !receipt.id) return null;
+    return { operationId, userId, studyGuideId, id: receipt.id, idempotentReplay: true };
+  }
+  const record = await tx.offlineOperation.create({
+    data: { operationId, userId, studyGuideId, type, payloadHash, status: "SYNCING", attempts: 1 },
+  });
+  const { id } = await create(tx);
+  const receipt = { operationId, userId, studyGuideId, id };
+  await completeOfflineOperation(record.id, record.version, receipt, tx);
+  return receipt;
 }

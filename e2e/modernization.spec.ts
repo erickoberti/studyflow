@@ -42,7 +42,7 @@ test("telas autenticadas, navegação e responsividade preservam os dados", asyn
     await expect(page.getByRole("heading", { name: "Nenhum resultado" })).toBeVisible();
     await page.getByRole("button", { name: "Limpar filtros" }).click();
     await page.goto("/base?tab=assuntos&novo=1");
-    await expect(page.getByLabel("Assunto principal", { exact: false })).toBeVisible();
+    await expect(page.locator('input[name="groupName"]')).toBeVisible();
     await page.getByLabel("Tópico no TecConcursos", { exact: true }).fill("SQL → JOIN");
     await page.getByLabel("Classificação", { exact: true }).selectOption("CONFIRMED");
     await page.getByLabel("Link direto do caderno", { exact: true }).fill("https://www.tecconcursos.com.br/cadernos/123");
@@ -64,12 +64,12 @@ test("telas autenticadas, navegação e responsividade preservam os dados", asyn
     await expect(page.getByRole("navigation", { name: "Navegação móvel" }).getByRole("link", { name: "Mais", exact: true })).toBeVisible();
     await page.getByRole("navigation", { name: "Navegação móvel" }).getByRole("link", { name: "Mais", exact: true }).click();
     await expect(page).toHaveURL(/\/mais$/);
-    await expect(page.locator('nav[aria-label="Mais recursos"]').getByRole("link", { name: /Revisões/ })).toBeVisible();
+    await expect(page.locator('nav[aria-label="Referência e ajustes"]').getByRole("link", { name: /Revisões/ })).toBeVisible();
     await page.goto("/dashboard");
     await expect(page.getByRole("progressbar", { name: "Progresso semanal de questões" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Revisões pendentes" })).toBeVisible();
     await page.setViewportSize({ width: 1440, height: 1000 });
-    await page.getByRole("button", { name: "Ativar modo escuro", exact: true }).click();
+    await page.getByRole("button", { name: "Alternar tema", exact: true }).click();
     await expect(page.locator("html")).toHaveClass(/dark/);
     for (const control of [page.locator("main .sf-primary").first(), page.locator("main .sf-secondary").first(), page.getByRole("link", { name: "Ver ciclo", exact: true })]) {
       await expect.poll(() => control.evaluate(element => {
@@ -120,8 +120,8 @@ test("cronômetro, resultados e teclado funcionam com API simulada e sem gravar 
     await page.getByRole("button", { name: "Finalizar e registrar", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByRole("button", { name: "Fechar", exact: true })).toBeFocused();
-    await dialog.getByLabel("Acertos", { exact: true }).fill("8");
-    await dialog.getByLabel("Erros", { exact: true }).fill("2");
+    await dialog.getByLabel("Certo", { exact: true }).fill("8");
+    await dialog.getByLabel("Errado", { exact: true }).fill("2");
     const save = dialog.getByRole("button", { name: "Salvar e concluir", exact: true });
     await save.focus();
     await page.keyboard.press("Tab");

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { offlineSessionQueue } from "@/lib/offline/active-session-queue";
 import { toast } from "sonner";
 import { StudyGuideIcon } from "@/components/study-guide-icon";
 import {
@@ -47,6 +48,33 @@ export function OfflineGuideManager() {
       color: (activeGuide.color as (typeof COLORS)[number]) ?? COLORS[0],
     });
   }, [activeGuide]);
+
+  async function requestRemoval() {
+    const id = form.id;
+    const userId = snapshot.user?.id;
+    if (!id || !userId || id !== activeGuide?.id) return;
+    const key = activeGuide.serverId ?? id;
+    try {
+      const [timer, operations] = await Promise.all([
+        offlineSessionQueue.getSession(userId, key),
+        offlineSessionQueue.getOperations(userId, key),
+      ]);
+      const current = getOfflineSnapshot();
+      if (current.user?.id !== userId || current.activeGuideId !== id) return;
+      if (timer?.pendingSync || timer?.status === "ACTIVE" || timer?.status === "PAUSED" ||
+          operations.some(op => !["COMPLETED", "CANCELLED"].includes(op.status)) ||
+          current.sessions.some(item => item.syncStatus !== "synced" && (!item.guideId || item.guideId === id)) ||
+          current.pendingOperations.length) {
+        toast.error("Conclua a sessão e sincronize as pendências antes de excluir o guia.");
+        return;
+      }
+      if (window.confirm("Excluir o guia “" + activeGuide.name + "”? A solicitação será enviada na próxima sincronização.")) {
+        deleteOfflineGuide(id);
+      }
+    } catch {
+      toast.error("Não foi possível conferir as pendências. O guia foi preservado.");
+    }
+  }
 
   function save() {
     if (!form.name.trim()) {
@@ -97,7 +125,7 @@ export function OfflineGuideManager() {
             {form.id ? "Salvar guia" : "Criar guia"}
           </button>
           {!form.id ? null : (
-            <button type="button" onClick={() => deleteOfflineGuide(form.id)} className="rounded-full border border-rose-300 bg-rose-50 px-4 py-2 text-sm font-semibold text-rose-600">
+            <button type="button" onClick={requestRemoval} className="rounded-full border border-rose-300 bg-rose-50 px-4 py-2 text-sm font-semibold text-rose-600">
               Excluir guia
             </button>
           )}

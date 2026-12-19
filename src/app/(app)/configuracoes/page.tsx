@@ -6,7 +6,8 @@ import {
   Flame,
   LockKeyhole,
   Mail,
-  MoonStar,
+  Repeat2,
+  BookOpen,
   ShieldCheck,
   SlidersHorizontal,
   Target,
@@ -14,7 +15,9 @@ import {
   UserCircle2,
 } from "lucide-react";
 import { updateSettings } from "@/app/actions";
-import { ThemeToggle } from "@/components/theme-toggle";
+import { AppearanceSettings } from "@/components/shell-preferences";
+import { Entry, Jump, PageTitle, PanelTitle } from "@/components/horizon-resources";
+import ui from "@/components/horizon-resources.module.css";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { requireActiveStudyGuide } from "@/lib/study-guide";
@@ -45,15 +48,19 @@ export default async function ConfiguracoesPage() {
   const examDate = settings?.examDate ? settings.examDate.toISOString().slice(0, 10) : "";
 
   return (
-    <div className={`${shell.screen} ${visual.page} ${visual.settings} space-y-5`}>
-      <header className="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
-        <div>
-          <h1 className="text-3xl font-semibold tracking-tight text-slate-900 dark:text-white">Configurações</h1>
-          <p className="text-sm text-textSecondary dark:text-textSecondary">
-            Ajustes essenciais da conta e do seu ritmo de estudo em uma tela mais enxuta.
-          </p>
-        </div>
-      </header>
+    <div className={`${shell.screen} ${visual.page} ${visual.settings} ${ui.screen} ${ui.stack}`}>
+      <PageTitle>Configurações</PageTitle>
+      <section className={ui.panel + " " + ui.index}>
+        <PanelTitle action={<Jump href="/guias">Guias</Jump>}>Preferências do guia</PanelTitle>
+        <Entry title={guide.name} detail="Nome, descrição, ícone e cor" icon={BookOpen} href="/guias?editar=1" />
+        <Entry title="Metas e dias de estudo" detail={dailyGoal + " por dia · " + weeklyGoal + " por semana · " + target.toFixed(0) + "% de acerto"} icon={Target} tone={2} href="/metas" />
+        <Entry title="Estrutura do ciclo" detail={guide._count.cycleEntries + " posições cadastradas"} icon={Repeat2} tone={4} href="/ciclo/configuracao" />
+        <Entry title="Planejamento" detail={settings.examDate ? "Prova em " + settings.examDate.toLocaleDateString("pt-BR", { timeZone: "UTC" }) : "Prova sem data definida"} icon={CalendarRange} tone={1} href="/planejamento" />
+      </section>
+      <section className={ui.panel + " " + ui.stack}>
+        <PanelTitle>Aparência</PanelTitle>
+        <AppearanceSettings />
+      </section>
 
       <form action={updateSettings} className="space-y-5">
         <section className={infoCardClassName()}>
@@ -89,7 +96,7 @@ export default async function ConfiguracoesPage() {
         </section>
 
         <section className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,0.95fr)]">
-          <article className={infoCardClassName()}>
+          <article id="preferencias" className={infoCardClassName() + " scroll-mt-24"}>
             <div className="mb-4 flex items-center gap-2">
               <SlidersHorizontal className="h-4 w-4 text-primary" />
               <h2 className="text-lg font-semibold text-slate-900 dark:text-white">Preferências de estudo</h2>
@@ -189,23 +196,10 @@ export default async function ConfiguracoesPage() {
           <article className={infoCardClassName()}>
             <div className="mb-4 flex items-center gap-2">
               <Bell className="h-4 w-4 text-primary" />
-              <h2 className="text-lg font-semibold text-slate-900 dark:text-white">Interface e notificações</h2>
+              <h2 className="text-lg font-semibold text-slate-900 dark:text-white">Notificações</h2>
             </div>
 
             <div className="space-y-3">
-              <div className="settings-theme-row flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 dark:border-white/10 dark:bg-elevated/60">
-                <div className="flex items-center gap-3">
-                  <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                    <MoonStar className="h-4 w-4" />
-                  </span>
-                  <div>
-                    <p className="text-sm font-semibold text-slate-900 dark:text-white">Modo de tema</p>
-                    <p className="text-xs text-textSecondary dark:text-textSecondary">Controle rápido entre claro e escuro</p>
-                  </div>
-                </div>
-                <ThemeToggle />
-              </div>
-
               <input type="hidden" name="theme" value={themeSettings?.theme ?? "system"} />
 
               {[

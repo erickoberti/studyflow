@@ -16,6 +16,8 @@ function mockTransaction(t: TestContext, implementation: (callback: (tx: unknown
 
 function fakeTransaction(options: { mode?: string; completed?: boolean; conflict?: boolean } = {}) {
   const calls: string[] = [];
+  let cutoff: Date | undefined;
+  let dueDates: Date[] = [];
   let saved: Record<string, unknown> | undefined;
   const tx = {
     $queryRaw: async () => { calls.push("lock"); return [{ id: "subject" }]; },
@@ -24,7 +26,7 @@ function fakeTransaction(options: { mode?: string; completed?: boolean; conflict
         id: "active", userId: "user", studyGuideId: "guide", disciplineId: "discipline",
         subjectId: "subject", cycleEntryId: "entry", mode: options.mode ?? "CYCLE",
         status: "PAUSED", version: 1, accumulatedSeconds: 3600,
-        completedSession: options.completed ? { id: "saved", ...input, estimatedMinutes: 60 } : null,
+        completedSession: options.completed ? { id: "saved", ...input, date: new Date("2024-02-29T15:00:00Z"), estimatedMinutes: 60 } : null,
       }),
       updateMany: async () => { calls.push("finishing"); return { count: 1 }; },
       update: async () => { calls.push("finished"); },
@@ -41,9 +43,17 @@ function fakeTransaction(options: { mode?: string; completed?: boolean; conflict
       upsert: async () => { calls.push("totals"); },
     },
     reviewSchedule: {
-      updateMany: async () => { calls.push("reviews"); },
+      findFirst: async ({ where }: { where: { dueAt: { lte: Date } } }) => {
+        cutoff = where.dueAt.lte;
+        return { id: "first-due", dueAt: cutoff };
+      },
+      updateMany: async ({ where }: { where: { id: string } }) => {
+        assert.equal(where.id, "first-due");
+        calls.push("reviews");
+        return { count: 1 };
+      },
       count: async () => 0,
-      createMany: async () => { calls.push("schedule"); },
+      createMany: async ({ data }: { data: { dueAt: Date }[] }) => { dueDates = data.map((row) => row.dueAt); calls.push("schedule"); },
     },
     studyGuideCycleState: {
       findUnique: async () => ({ id: "state", version: 1 }),
@@ -54,7 +64,7 @@ function fakeTransaction(options: { mode?: string; completed?: boolean; conflict
       },
     },
   };
-  return { tx, calls, get saved() { return saved; } };
+  return { tx, calls, get cutoff() { return cutoff; }, get dueDates() { return dueDates; }, get saved() { return saved; } };
 }
 
 test("finalização salva os resultados e avança o ciclo com prazo explícito e um recálculo", async (t) => {
@@ -97,4 +107,27 @@ test("conflito de cursor rejeita a transação antes de marcar a sessão como fi
   mockTransaction(t, async (callback: (tx: unknown) => Promise<unknown>) => callback(fake.tx));
   await assert.rejects(new CycleService().finish("user", "guide", "active", 1, input), { code: "CYCLE_VERSION_CHANGED" });
   assert.ok(!fake.calls.includes("finished"));
+});
+
+test("estudo de ontem conta no dia escolhido e só cumpre revisões vencidas até esse dia", async (t) => {
+  const fake = fakeTransaction();
+  mockTransaction(t, async (callback) => callback(fake.tx));
+  await new CycleService().finish("user", "guide", "active", 1, {
+    studyDay: "2024-02-29", recordedAt: new Date("2024-03-02T01:30:00Z"), questions: 42, correct: 28, minutes: 39,
+  });
+  assert.deepEqual(fake.saved?.date, new Date("2024-02-29T15:00:00Z"));
+  assert.deepEqual([fake.saved?.estimatedMinutes, fake.saved?.questions, fake.saved?.correct, fake.saved?.wrong], [39, 42, 28, 14]);
+  assert.equal(fake.cutoff?.toISOString(), "2024-03-01T02:59:59.999Z");
+  assert.deepEqual(fake.dueDates.map(date => date.toISOString().slice(0, 10)), ["2024-03-01", "2024-03-07", "2024-03-30"]);
+  assert.equal(fake.calls.filter(call => call === "cursor").length, 1);
+});
+
+test("reenvio aceita o mesmo dia e detecta alteração da data sem avançar novamente", async (t) => {
+  const fake = fakeTransaction({ completed: true });
+  mockTransaction(t, async (callback) => callback(fake.tx));
+  const service = new CycleService();
+  const result = await service.finish("user", "guide", "active", 1, { ...input, studyDay: "2024-02-29" });
+  assert.equal(result.idempotent, true);
+  await assert.rejects(service.finish("user", "guide", "active", 1, { ...input, studyDay: "2024-03-01" }), { code: "SESSION_FINISHED_WITH_DIFFERENT_DATA" });
+  assert.deepEqual(fake.calls, []);
 });

@@ -1,3 +1,5 @@
+import { PageTitle, Jump } from "@/components/horizon-resources";
+import ui from "@/components/horizon-resources.module.css";
 import shell from "@/components/official-shell.module.css";
 import { DisciplineCatalog } from "@/components/discipline-catalog";
 import { SubjectReferenceFields } from "@/components/subject-reference-fields";
@@ -42,7 +44,7 @@ export default async function BasePage({
   const editSubjectId = tab === "assuntos" ? params?.editSubject ?? "" : "";
   const saved = params?.saved ?? "";
 
-  const [disciplines, subjectsRaw] = await Promise.all([
+  const [disciplines, subjectsRaw, positions] = await Promise.all([
     prisma.discipline.findMany({
       where: { userId: user.id, studyGuideId: guide.id },
       orderBy: [{ name: "asc" }],
@@ -58,6 +60,10 @@ export default async function BasePage({
           take: 1,
         },
       },
+    }),
+    prisma.cycleEntry.findMany({
+      where: { userId: user.id, studyGuideId: guide.id, active: true },
+      select: { disciplineId: true, subject: { select: { disciplineId: true } } },
     }),
   ]);
 
@@ -102,17 +108,14 @@ export default async function BasePage({
         : "";
 
   return (
-    <div className={`${shell.screen} space-y-6 pb-16 lg:pb-0`}>
+    <div className={`${shell.screen} ${ui.screen} ${ui.stack}`}>
       <GuideSetupNotice name={guide.name} {...guide._count} />
-      <header className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-        <div>
-          <p className="mb-2 text-xs font-medium text-primary">Seu conteúdo · {disciplines.length} matérias · {subjects.length} assuntos</p><h1 className="text-3xl font-semibold text-slate-900 dark:text-white">Matérias e assuntos</h1>
-          <p className="mt-1 text-sm text-textSecondary dark:text-textSecondary">
-            Cada assunto junto da sua matéria, com pesos, referências e anotações à vista.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2"><Link href="/base?import=1" className="sf-secondary">Importar</Link><Link href="/base?tab=assuntos&novo=1" className="sf-secondary">Novo assunto</Link><Link href="/base?tab=disciplinas&novo=1" className="sf-primary">＋ Nova matéria</Link></div>
-      </header>
+      <PageTitle action={<Jump href="/cadernos">Cadernos</Jump>}>Matérias e assuntos</PageTitle>
+      <div className={ui.actions}>
+        <Link href="/base?import=1" className={ui.outline}>Importar</Link>
+        <Link href="/base?tab=assuntos&novo=1" className={ui.outline}>Novo assunto</Link>
+        <Link href="/base?tab=disciplinas&novo=1" className={ui.solid}>＋ Nova matéria</Link>
+      </div>
 
       {showImport ? (
         <section className="space-y-4">
@@ -280,13 +283,11 @@ export default async function BasePage({
             </section>
           ) : null}
 
-          <DisciplineCatalog groups={sortedDisciplines.map(discipline => ({id:discipline.id,name:discipline.name,active:discipline.active,topics:subjects.filter(s=>s.disciplineId===discipline.id).map(s=>({id:s.id,name:s.name,weight:s.weight,notes:s.notes,groupName:s.groupName,tecReference:s.tecReference,programReferences:s.programmedItems.map(item=>({round:item.roundNumber,position:item.entry.orderIndex,topic:item.tecTopic,discipline:item.tecDiscipline,url:item.tecUrl,status:item.tecStatus})),active:s.active,questions:s.progress?.totalQuestions??0,percentage:s.progress?.averagePercentage??0,studied:Boolean(s.progress?.lastStudiedAt)}))}))} />
-          <details className="mt-6 rounded-xl border p-4"><summary className="cursor-pointer text-sm">Gerenciar cadastro e exportação</summary><div className="flex flex-wrap gap-4 pt-4"><Link href="/api/export/csv" className="sf-secondary">Exportar</Link><Link href="/base?tab=assuntos&novo=1" className="sf-secondary">Novo assunto</Link><form action={deleteAllGuideDisciplinesAction}><ConfirmSubmitButton message="Excluir todas as matérias e seus assuntos deste guia? Exporte um backup nas configurações antes de continuar." className="text-sm text-danger">Excluir todas disciplinas</ConfirmSubmitButton></form><form action={deleteAllSubjectsAction}><ConfirmSubmitButton message="Excluir todos os assuntos deste guia? Exporte um backup nas configurações antes de continuar." className="text-sm text-danger">Excluir todos assuntos</ConfirmSubmitButton></form></div></details>        </div>
+          <DisciplineCatalog key={params?.discipline ?? "all"} initialDiscipline={params?.discipline} groups={sortedDisciplines.map(discipline => ({id:discipline.id,name:discipline.name,active:discipline.active,
+            positions: positions.filter(entry => (entry.disciplineId ?? entry.subject?.disciplineId) === discipline.id).length,
+            topics:subjects.filter(s=>s.disciplineId===discipline.id).map(s=>({id:s.id,name:s.name,weight:s.weight,notes:s.notes,groupName:s.groupName,tecReference:s.tecReference,programReferences:s.programmedItems.map(item=>({round:item.roundNumber,position:item.entry.orderIndex,topic:item.tecTopic,discipline:item.tecDiscipline,url:item.tecUrl,status:item.tecStatus})),active:s.active,questions:s.progress?.totalQuestions??0,percentage:s.progress?.averagePercentage??0,studied:Boolean(s.progress?.lastStudiedAt)}))}))} />
+          <details className="mt-6 rounded-xl border p-4"><summary className="cursor-pointer text-sm">Gerenciar cadastro e exportação</summary><div className="flex flex-wrap gap-4 pt-4"><Link href="/api/export/csv" className="sf-secondary">Exportar</Link><Link href="/base?tab=assuntos&novo=1" className="sf-secondary">Novo assunto</Link><form action={deleteAllGuideDisciplinesAction}><input type="hidden" name="studyGuideId" value={guide.id} /><ConfirmSubmitButton message="Excluir todas as matérias e seus assuntos deste guia? Exporte um backup nas configurações antes de continuar." className="text-sm text-danger">Excluir todas disciplinas</ConfirmSubmitButton></form><form action={deleteAllSubjectsAction}><input type="hidden" name="studyGuideId" value={guide.id} /><ConfirmSubmitButton message="Excluir todos os assuntos deste guia? Exporte um backup nas configurações antes de continuar." className="text-sm text-danger">Excluir todos assuntos</ConfirmSubmitButton></form></div></details>        </div>
       </section>
     </div>
   );
 }
-
-
-
-

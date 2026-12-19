@@ -1,9 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useFormStatus } from "react-dom";
 import Link from "next/link";
-import { Check, FolderKanban, PencilLine, Plus, Rows3, Trash2, X } from "lucide-react";
+import { Landscape } from "@/app/(app)/dashboard/agora-art";
+import { Entry, Jump, Meter, PageTitle, PanelTitle } from "./horizon-resources";
+import ui from "./horizon-resources.module.css";
+import { ArrowRight, BookOpen, ChevronRight, Map, Repeat2, Settings, Target, PencilLine, Plus, Rows3, Trash2, X } from "lucide-react";
 import {
   createGuideDisciplineAction,
   createStudyGuideAction,
@@ -15,6 +18,7 @@ import {
   updateGuideDisciplineAction,
   updateStudyGuideAction,
 } from "@/app/actions";
+import { ConfirmSubmitButton } from "./confirm-submit-button";
 import { StudyGuideIcon } from "@/components/study-guide-icon";
 
 type GuideDiscipline = {
@@ -105,7 +109,7 @@ function GuidePreview({
             <div
               className="h-2 rounded-full transition-all"
               style={{
-                width: disciplines.length ? `${Math.max((activeCount / disciplines.length) * 100, 12)}%` : "12%",
+                width: disciplines.length ? `${(activeCount / disciplines.length) * 100}%` : "0%",
                 backgroundColor: color,
               }}
             />
@@ -127,58 +131,6 @@ function GuidePreview({
             </span>
           ) : null}
         </div>
-      </div>
-    </div>
-  );
-}
-
-function GuideList({
-  guides,
-  activeGuideId,
-}: {
-  guides: GuideItem[];
-  activeGuideId: string;
-}) {
-  return (
-    <div className="rounded-2xl border border-slate-200 bg-surface p-5 shadow-sm dark:border-white/5 dark:bg-panelDark">
-      <div className="mb-4 flex items-center gap-2">
-        <FolderKanban className="h-4 w-4 text-primary" />
-        <h4 className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-800 dark:text-white">Guias cadastrados</h4>
-      </div>
-
-      <div className="space-y-3">
-        {guides.map((guide) => (
-          <form key={guide.id} action={selectStudyGuideAction}>
-            <input type="hidden" name="studyGuideId" value={guide.id} />
-            <button
-              className={`flex w-full items-center gap-3 rounded-xl border px-3 py-3 text-left transition ${
-                guide.id === activeGuideId
-                  ? "border-primary/20 bg-primary/10"
-                  : "border-slate-200 bg-surface hover:border-primary/20 hover:bg-slate-50 dark:border-white/10 dark:bg-elevated dark:hover:bg-surface/5"
-              }`}
-            >
-              <span
-                className="flex h-10 w-10 items-center justify-center rounded-xl"
-                style={{ backgroundColor: `${guide.color}16`, color: guide.color }}
-              >
-                <StudyGuideIcon icon={guide.icon} className="h-4 w-4" />
-              </span>
-
-              <span className="min-w-0 flex-1">
-                <span
-                  className={`block text-sm font-semibold leading-tight ${
-                    guide.id === activeGuideId ? "text-primary" : "text-slate-800 dark:text-white"
-                  }`}
-                >
-                  {guide.name}
-                </span>
-                <span className="mt-0.5 block text-[11px] text-textSecondary">{guide.disciplines.length} matérias</span>
-              </span>
-
-              {guide.id === activeGuideId ? <Check className="h-4 w-4 text-primary" /> : null}
-            </button>
-          </form>
-        ))}
       </div>
     </div>
   );
@@ -315,11 +267,18 @@ function GuideEditor({
 export function GuideManager({
   guides,
   activeGuideId,
+  editing, seen, positions, examDate, weeklyGoal, setupNotice,
   iconOptions,
   colorOptions,
 }: {
   guides: GuideItem[];
   activeGuideId: string;
+  setupNotice: ReactNode;
+  editing: boolean;
+  seen: number;
+  positions: number;
+  examDate?: string;
+  weeklyGoal?: number;
   iconOptions: readonly string[];
   colorOptions: readonly string[];
 }) {
@@ -328,6 +287,7 @@ export function GuideManager({
     [activeGuideId, guides],
   );
 
+  const [showEditor, setShowEditor] = useState(editing || !guides.length);
   const [mode, setMode] = useState<"create" | "edit">(guides.length === 0 ? "create" : "edit");
   const [selectedIcon, setSelectedIcon] = useState(activeGuide?.icon ?? iconOptions[0] ?? "book-open");
   const [selectedColor, setSelectedColor] = useState(activeGuide?.color ?? colorOptions[0] ?? "#6366f1");
@@ -366,79 +326,61 @@ export function GuideManager({
           disciplines: activeGuide?.disciplines ?? [],
         };
 
+
+  const total = activeGuide?.disciplines.reduce((sum, item) => sum + item.subjectCount, 0) ?? 0;
+  const others = guides.filter(item => item.id !== activeGuideId);
   return (
-    <div className="space-y-5 pb-8">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <h1 className="text-3xl font-semibold tracking-tight text-slate-900 dark:text-white">Guias de estudo</h1>
-          <p className="mt-1 text-sm text-textSecondary dark:text-textSecondary">
-            Edite identidade, cor, ícone e matérias sem sair da mesma tela.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
-          <details className="relative">
-            <summary className="flex list-none cursor-pointer items-center gap-2 rounded-xl border border-primary/20 bg-primary/10 px-4 py-2.5 text-sm font-semibold text-primary">
-              <span>Trocar guia</span>
-              <span className="rounded-md bg-primary px-2 py-1 text-[11px] font-semibold text-white">
-                {activeGuide?.name ?? "Nenhum guia"}
-              </span>
-            </summary>
-
-            <div className="absolute right-0 z-20 mt-3 w-[320px] rounded-2xl border border-slate-200 bg-surface p-2.5 shadow-2xl dark:border-white/5 dark:bg-panelDark">
-              <div className="space-y-2">
-                {guides.map((guide) => (
-                  <form key={guide.id} action={selectStudyGuideAction}>
-                    <input type="hidden" name="studyGuideId" value={guide.id} />
-                    <button
-                      className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition ${
-                        guide.id === activeGuideId
-                          ? "border border-primary/20 bg-primary/10"
-                          : "border border-slate-200 bg-surface hover:border-primary/20 hover:bg-slate-50 dark:border-white/10 dark:bg-elevated dark:hover:bg-surface/5"
-                      }`}
-                    >
-                      <span
-                        className="flex h-9 w-9 items-center justify-center rounded-xl"
-                        style={{ backgroundColor: `${guide.color}16`, color: guide.color }}
-                      >
-                        <StudyGuideIcon icon={guide.icon} className="h-4 w-4" />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-semibold text-slate-800 dark:text-white">{guide.name}</span>
-                        <span className="block text-[11px] text-textSecondary">{guide.disciplines.length} matérias</span>
-                      </span>
-                      {guide.id === activeGuideId ? <Check className="h-4 w-4 text-primary" /> : null}
-                    </button>
-                  </form>
-                ))}
-              </div>
+    <div className={ui.stack}>
+      <PageTitle action={<button className={showEditor ? ui.outline : ui.solid} type="button"
+        onClick={() => { setShowEditor(!showEditor); if (!showEditor) setMode("create"); }}>
+        {showEditor ? <><X size={16}/> Fechar</> : <><Plus size={16}/> Novo guia</>}
+      </button>}>Guias de estudo</PageTitle>
+      {(!showEditor || mode === "edit") && setupNotice}
+      {!showEditor && <>
+        {activeGuide && activeGuideId && <section className={ui.hero}>
+          <Landscape />
+          <div>
+            <span className={ui.chip}><StudyGuideIcon icon={activeGuide.icon} className="size-4"/> Guia ativo</span>
+            <h2>{activeGuide.name}</h2>
+            {activeGuide.description && <p>{activeGuide.description}</p>}
+            <div className={ui.actions}>
+              <Link href="/dashboard" className={ui.primary}>Estudar <ArrowRight size={16}/></Link>
+              <button className={ui.outline} onClick={() => { setMode("edit"); setShowEditor(true); }}><PencilLine size={15}/> Editar guia</button>
             </div>
-          </details>
-
-          <button
-            type="button"
-            onClick={() => setMode((value) => (value === "create" ? "edit" : "create"))}
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-surface px-4 py-2.5 text-sm font-semibold text-slate-700 dark:border-white/10 dark:bg-panelDark dark:text-white"
-          >
-            {mode === "create" ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
-            {mode === "create" ? "Fechar novo guia" : "Novo guia"}
-          </button>
-
-          {activeGuide ? (
-            <button
-              type="button"
-              onClick={() => setMode("edit")}
-              disabled={mode === "edit"}
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-surface px-4 py-2.5 text-sm font-semibold text-slate-700 disabled:cursor-default disabled:opacity-60 dark:border-white/10 dark:bg-panelDark dark:text-white"
-            >
-              <PencilLine className="h-4 w-4" />
-              {mode === "edit" ? "Editando guia" : "Editar guia"}
-            </button>
-          ) : null}
+          </div>
+        </section>}
+        <div className={activeGuideId ? ui.guideGrid : ui.stack}>
+          {activeGuide && activeGuideId && <section className={ui.panel + " " + ui.index}>
+            <PanelTitle action={<Jump href="/base">Gerenciar</Jump>}>Matérias do guia</PanelTitle>
+            <div className={ui.heading + " my-3"}><span className={ui.caption}>{seen} de {total} assuntos vistos</span><strong>{total ? Math.round(seen * 100 / total) + "%" : "—"}</strong></div>
+            <Meter label="Assuntos vistos" value={seen} max={total}/>
+            {activeGuide.disciplines.map((item, index) => <Entry key={item.id} icon={BookOpen} tone={index}
+              title={item.name} detail={item.subjectCount + " assuntos" + (item.active ? "" : " · Pausada")} href={"/base?discipline=" + item.id}/>)}
+            {!total && <Entry icon={BookOpen} title="Adicionar conteúdo" href="/base" />}
+          </section>}
+          <div className={ui.stack}>
+            <section className={ui.panel}>
+              <PanelTitle>Trocar de guia</PanelTitle>
+              {others.map(item => <form key={item.id} action={selectStudyGuideAction} className="border-b border-[var(--bd)]">
+                <input type="hidden" name="studyGuideId" value={item.id}/>
+                <button className={ui.entry}>
+                  <span className={ui.symbol} style={{ color:item.color, backgroundColor:item.color + "16" }}><StudyGuideIcon icon={item.icon} className="size-5"/></span>
+                  <span className={ui.label}><strong>{item.name}</strong><small>{item.disciplines.length} matérias</small></span><ChevronRight size={16}/>
+                </button>
+              </form>)}
+              <p className={ui.caption + " mt-3"}>{others.length ? "Cada guia tem seu próprio ciclo e histórico." : "Crie outro guia para manter ciclos e históricos separados."}</p>
+            </section>
+            {activeGuideId && <section className={ui.panel + " " + ui.index}>
+              <PanelTitle>Plano atual</PanelTitle>
+              <Entry icon={Repeat2} title="Ciclo" detail={positions + " posições cadastradas"} href="/ciclo"/>
+              <Entry icon={Map} tone={2} title="Planejamento" detail={examDate ? "Prova em " + examDate : "Data a definir"} href="/planejamento"/>
+              <Entry icon={Target} tone={1} title="Metas" detail={weeklyGoal == null ? undefined : weeklyGoal + " questões por semana"} href="/metas"/>
+              <Entry icon={Settings} tone={4} title="Configurações" detail="Preferências deste guia" href="/configuracoes"/>
+            </section>}
+          </div>
         </div>
-      </div>
-
-      <div className="guide-main-grid grid grid-cols-12 gap-5">
+      </>}
+      {showEditor && <div className="guide-main-grid grid grid-cols-12 gap-5">
         <div className="col-span-12 lg:col-span-8 space-y-5">
           {mode === "create" ? (
             <form action={createStudyGuideAction} className="space-y-5">
@@ -462,6 +404,7 @@ export function GuideManager({
               </div>
             </form>
           ) : activeGuide ? (
+            <>
             <form action={updateStudyGuideAction} className="space-y-5">
               <input type="hidden" name="studyGuideId" value={activeGuide.id} />
               <input type="hidden" name="icon" value={selectedIcon} />
@@ -480,51 +423,38 @@ export function GuideManager({
                 onNameChange={setDraftName}
                 onDescriptionChange={setDraftDescription}
               />
-              <div className="guide-save-actions flex items-center justify-between gap-3">
-                <details className="guide-danger"><summary>Opções do guia</summary><div className="flex flex-wrap items-center gap-3">
-                  <button
-                    type="submit"
-                    formAction={resetStudyGuideAction}
-                    onClick={(event) => {
-                      if (
-                        !window.confirm(
-                          `Zerar o guia "${activeGuide.name}"? Isso apaga disciplinas, assuntos, ciclos e registros, mas mantém o guia.`,
-                        )
-                      ) {
-                        event.preventDefault();
-                      }
-                    }}
-                    className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm font-bold text-amber-700 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-300"
-                  >
-                    <span className="inline-flex items-center gap-2">
-                      <Trash2 className="h-4 w-4" />
-                      Zerar guia
-                    </span>
-                  </button>
-                  {guides.length > 1 ? (
-                    <button
-                      type="submit"
-                      formAction={deleteStudyGuideAction}
-                      onClick={(event) => {
-                        if (!window.confirm(`Excluir o guia "${activeGuide.name}"? Essa ação remove os dados vinculados a ele.`)) {
-                          event.preventDefault();
-                        }
-                      }}
-                      className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-bold text-red-600 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300"
-                    >
-                      <span className="inline-flex items-center gap-2">
-                        <Trash2 className="h-4 w-4" />
-                        Excluir guia
-                      </span>
-                    </button>
-                  ) : null}
-                </div></details>
-                <button className="rounded-xl bg-primary px-5 py-2.5 text-sm font-bold text-white">Salvar guia</button>
+              <div className="guide-save-actions flex justify-end">
+                <button type="submit" className={ui.solid}>Salvar guia</button>
               </div>
             </form>
+            <details className="guide-danger">
+              <summary>Opções do guia</summary>
+              <div className="flex flex-wrap items-center gap-3">
+                <form action={resetStudyGuideAction}>
+                  <input type="hidden" name="studyGuideId" value={activeGuide.id} />
+                  <button type="button" className="rounded-xl border border-amber-400 px-4 py-2 text-sm font-semibold"
+                    onClick={event => {
+                      if (window.confirm(`Zerar o guia "${activeGuide.name}"? Isso apaga disciplinas, assuntos, ciclos e registros, mas mantém o guia.`)) {
+                        event.currentTarget.form?.requestSubmit();
+                      }
+                    }}>
+                    Zerar guia
+                  </button>
+                </form>
+                {guides.length > 1 && <form action={deleteStudyGuideAction}>
+                  <input type="hidden" name="expectedActiveId" value={activeGuideId} />
+                  <input type="hidden" name="studyGuideId" value={activeGuide.id} />
+                  <ConfirmSubmitButton className="rounded-xl border border-red-400 px-4 py-2 text-sm font-semibold text-danger"
+                    message={`Excluir o guia "${activeGuide.name}"? Essa ação remove os dados vinculados a ele.`}>
+                    Excluir guia
+                  </ConfirmSubmitButton>
+                </form>}
+              </div>
+            </details>
+            </>
           ) : null}
 
-          {activeGuide ? (
+          {mode === "edit" && activeGuide && activeGuideId ? (
             <section className="overflow-hidden rounded-2xl border border-slate-200 bg-surface shadow-sm dark:border-white/5 dark:bg-panelDark">
               <div className="flex flex-col gap-3 border-b border-slate-100 p-4 lg:flex-row lg:items-center lg:justify-between dark:border-white/5">
                 <div className="flex items-center gap-3">
@@ -555,6 +485,11 @@ export function GuideManager({
                 </form>
               </div>
 
+              {activeGuide.disciplines.filter(item => item.subjectCount === 0).map(item => (
+                <form hidden key={item.id} id={`excluir-materia-${item.id}`} action={deleteGuideDisciplineAction}>
+                  <input type="hidden" name="disciplineId" value={item.id} />
+                </form>
+              ))}
               <div className="guide-discipline-list space-y-2 bg-slate-50/40 p-2 dark:bg-transparent">
                 {activeGuide.disciplines.length ? (
                   activeGuide.disciplines.map((discipline) => (
@@ -596,22 +531,18 @@ export function GuideManager({
                       </div>
 
                       <div className="col-span-12 flex flex-wrap items-center justify-end gap-2 lg:col-span-4">
-                        <button className="rounded-md bg-primary/10 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-primary">
+                        <button type="submit" className="rounded-md bg-primary/10 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-primary">
                           Salvar
                         </button>
                         <DisciplineActiveButton discipline={discipline} />
                         <button
-                          type="submit"
-                          formAction={deleteGuideDisciplineAction}
+                          type="button"
+                          form={`excluir-materia-${discipline.id}`}
+                          title={discipline.subjectCount > 0 ? "A matéria possui assuntos vinculados." : "Excluir matéria"}
                           disabled={discipline.subjectCount > 0}
                           onClick={(event) => {
-                            if (discipline.subjectCount > 0) {
-                              event.preventDefault();
-                              window.alert("Essa disciplina não pode ser excluída porque já possui matérias vinculadas.");
-                              return;
-                            }
-                            if (!window.confirm(`Excluir a disciplina "${discipline.name}"? Essa ação não pode ser desfeita.`)) {
-                              event.preventDefault();
+                            if (discipline.subjectCount === 0 && window.confirm(`Excluir a disciplina "${discipline.name}"? Essa ação não pode ser desfeita.`)) {
+                              event.currentTarget.form?.requestSubmit();
                             }
                           }}
                           className="rounded-md bg-red-50 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-red-600 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-red-500/10 dark:text-red-300"
@@ -639,8 +570,7 @@ export function GuideManager({
             color={previewGuide.color}
             disciplines={previewGuide.disciplines}
           />
-          <GuideList guides={guides} activeGuideId={activeGuideId} />
-          {guides.length > 1 ? (
+          {mode === "edit" && guides.length > 1 ? (
             <details className="rounded-2xl border border-slate-200 bg-surface p-5 shadow-sm dark:border-white/5 dark:bg-panelDark"><summary className="cursor-pointer text-sm font-semibold text-textSecondary">Gerenciar exclusão de guias</summary>
               <div className="mb-4 flex items-center gap-2">
                 <Trash2 className="h-4 w-4 text-red-500" />
@@ -649,14 +579,10 @@ export function GuideManager({
               <div className="space-y-2">
                 {guides.map((guide) => (
                   <form key={guide.id} action={deleteStudyGuideAction}>
+                  <input type="hidden" name="expectedActiveId" value={activeGuideId} />
                     <input type="hidden" name="studyGuideId" value={guide.id} />
-                    <button
-                      type="submit"
-                      onClick={(event) => {
-                        if (!window.confirm(`Excluir o guia "${guide.name}"? Essa ação remove os dados vinculados a ele.`)) {
-                          event.preventDefault();
-                        }
-                      }}
+                    <ConfirmSubmitButton
+                      message={`Excluir o guia "${guide.name}"? Essa ação remove os dados vinculados a ele.`}
                       className="flex w-full items-center justify-between rounded-xl border border-red-200 bg-red-50 px-3 py-3 text-left text-sm font-semibold text-red-700 transition hover:bg-red-100 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300"
                     >
                       <span className="flex min-w-0 items-center gap-3">
@@ -669,14 +595,14 @@ export function GuideManager({
                         <span className="truncate">{guide.name}</span>
                       </span>
                       <Trash2 className="h-4 w-4 shrink-0" />
-                    </button>
+                    </ConfirmSubmitButton>
                   </form>
                 ))}
               </div>
             </details>
           ) : null}
         </div>
-      </div>
+      </div>}
     </div>
   );
 }

@@ -160,7 +160,7 @@ test("áreas online principais carregam sem alterar dados", async ({ page, conte
   const token = await encode({ secret: process.env.NEXTAUTH_SECRET!, token: { id: user!.id, sub: user!.id, name: user!.name, email: user!.email }, maxAge: 3600 });
   await context.addCookies([{ name: "next-auth.session-token", value: token, domain: "127.0.0.1", path: "/", httpOnly: true, sameSite: "Lax" }]);
   if (process.env.E2E_PRODUCTION === "true") await context.addCookies([{ name: "__Secure-next-auth.session-token", value: token, domain: "127.0.0.1", path: "/", httpOnly: true, sameSite: "Lax", secure: true }]);
-  for (const [path, heading] of [["/dashboard", /^Olá,/], ["/metas", "Minhas metas"], ["/ciclo", "Sequência & Ritmo do Ciclo"], ["/registro", "Estudar"], ["/simulados", "Simulados"], ["/planejamento", "Planejamento e edital"]] as const) {
+  for (const [path, heading] of [["/dashboard", /^Olá,/], ["/metas", "Metas"], ["/ciclo", "Ciclo de estudos"], ["/registro", "Estudar"], ["/simulados", "Simulados"], ["/planejamento", "Planejamento"]] as const) {
     await page.goto(path);
     await expect(page).toHaveURL(new RegExp(`${path.replace("/", "\\/")}$`));
     await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();

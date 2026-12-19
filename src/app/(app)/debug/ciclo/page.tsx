@@ -1,5 +1,8 @@
 import shell from "@/components/official-shell.module.css";
-import visual from "@/components/resource-screens.module.css";
+import styles from "./check.module.css";
+import { getCycleProgram } from "@/lib/programmed-cycle-service";
+import { getStudyGuideSettings } from "@/lib/study-guide-settings";
+import { prisma } from "@/lib/prisma";
 import Link from "next/link";
 import { ArrowLeft, CalendarClock, CheckCircle2, CircleAlert, Download, Gauge, Settings, Target } from "lucide-react";
 import { requireUser } from "@/lib/auth";
@@ -15,16 +18,33 @@ export default async function CycleDebugPage({ searchParams }: { searchParams?: 
   const guide = await requireActiveStudyGuide(user.id);
   const requestedTotal = Number(params?.simular ?? 200);
   const total = simulationOptions.includes(requestedTotal) ? requestedTotal : 200;
-  const debug = await getCycleDebug(user.id, guide.id, total);
+  const [debug, program, settings, entries] = await Promise.all([
+    getCycleDebug(user.id, guide.id, total),
+    getCycleProgram(user.id, guide.id),
+    getStudyGuideSettings(user.id, guide.id),
+    prisma.cycleEntry.findMany({
+      where: { userId: user.id, studyGuideId: guide.id, active: true },
+      orderBy: { orderIndex: "asc" },
+      select: { disciplineId: true, subject: { select: { disciplineId: true } } },
+    }),
+  ]);
+  const blocks = program
+    ? program.items.filter(p => p.roundNumber === program.currentRound).map(p => ({ name: p.discipline.name, minutes: p.plannedMinutes ?? settings.sessionMinutes }))
+    : entries.flatMap(p => {
+        const group = debug.details.find(item => item.discipline.id === (p.disciplineId ?? p.subject?.disciplineId));
+        return group?.subjects.length ? [{ name: group.discipline.name, minutes: settings.sessionMinutes }] : [];
+      });
+  const minutes = blocks.reduce((n, b) => n + b.minutes, 0);
+  const names = [...new Set(blocks.map(b => b.name))];
   const projection = debug.questionProjection;
   const max = Math.max(1, ...debug.distribution.map((item) => item.count));
 
   return (
-    <div className={`${shell.screen} ${visual.page} ${visual.audit} space-y-5`}>
+    <div className={`${shell.screen} ${styles.page} space-y-5`}>
       <header className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
         <div>
           <Link href="/ciclo" className="inline-flex items-center gap-2 text-sm font-bold text-primary"><ArrowLeft size={16} /> Voltar ao ciclo</Link>
-          <p className="mt-5 text-xs font-semibold uppercase tracking-[0.16em] text-primary">Somente leitura</p>
+
           <h1 className="mt-1 text-3xl font-semibold tracking-tight">Verificar ciclo</h1>
           <p className="mt-1 text-sm text-textSecondary">Confira se todas as matérias aparecem e projete seu volume de questões até a prova.</p>
         </div>
@@ -32,15 +52,33 @@ export default async function CycleDebugPage({ searchParams }: { searchParams?: 
             <a href={`/api/cycle/export?total=${total}`} className="inline-flex items-center gap-2 rounded-xl border border-primary/30 px-4 py-2 text-sm font-semibold text-primary">
               <Download size={16} /> Exportar análise
             </a>
-            <span className="rounded-xl bg-primary/10 px-4 py-2 text-sm font-semibold text-primary">{guide.name}</span>
+            <Link href="/ciclo/configuracao" className="sf-secondary"><Settings size={15} /> Editar ciclo</Link>
           </div>
       </header>
+      <section>
+        <div className={styles.metrics}>
+          <div>Carga por volta<b>{minutes} min</b></div>
+          <div>Matérias<b>{names.length}</b></div>
+          <div>Posições<b>{blocks.length}</b></div>
+        </div>
+        <h2>Distribuição da volta</h2>
+        <p className="text-xs text-textSecondary">{guide.name}{program && " · volta " + program.currentRound}</p>
+        {names.map((name, index) => {
+          const load = blocks.filter(b => b.name === name).reduce((n, b) => n + b.minutes, 0);
+          const ratio = minutes ? 100 * load / minutes : 0;
+          return <div className={styles.bar} key={name}>
+            <p><span>{name}</span><span>{load} min · {number.format(ratio)}%</span></p>
+            <div><div style={{ background: "var(--g" + index % 5 + ")", width: ratio + "%" }} /></div>
+          </div>;
+        })}
+        {!blocks.length && <p>Sem posições ativas neste guia.</p>}
+      </section>
 
       <section className="rounded-3xl border border-slate-200 bg-surface p-5 dark:border-white/5 dark:bg-panelDark sm:p-6">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div><h2 className="text-xl font-semibold">Validação da sequência</h2><p className="mt-1 text-sm text-textSecondary">A simulação é virtual e não altera sua posição nem seu histórico.</p></div>
+          <div><h2 className="text-xl font-semibold">Validação da sequência</h2><p className="mt-1 text-sm text-textSecondary">Simulação por pesos, independente da matriz de voltas. Sua posição e seu histórico ficam preservados.</p></div>
           <div className="flex flex-wrap gap-2">
-            {simulationOptions.map((amount) => <Link key={amount} href={`/debug/ciclo?simular=${amount}`} className={`rounded-xl px-4 py-2.5 text-sm font-bold ${total === amount ? "bg-primary text-white" : "border border-primary/30 text-primary"}`}>{amount} sessões</Link>)}
+            {simulationOptions.map((amount) => <Link key={amount} href={`/debug/ciclo?simular=${amount}`} className={total === amount ? "sf-primary" : "sf-secondary"} aria-current={total === amount ? "page" : undefined}>{amount} sessões</Link>)}
           </div>
         </div>
         <div className="mt-5 grid gap-4 md:grid-cols-3">
@@ -57,10 +95,10 @@ export default async function CycleDebugPage({ searchParams }: { searchParams?: 
         </div>
       </section>
 
-      <section className="rounded-3xl bg-gradient-to-br from-primary to-primarySoft p-6 text-white shadow-soft sm:p-7">
+      <section className={styles.projection}>
         <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
-          <div><p className="text-xs font-semibold uppercase tracking-[0.16em] text-white/70">Projeção até a prova</p><h2 className="mt-1 text-2xl font-semibold">Quanto ainda cabe no seu plano</h2><p className="mt-2 max-w-2xl text-sm text-white/80">O cálculo usa a meta diária configurada e soma o resultado às questões que você já registrou neste guia.</p></div>
-          <CalendarClock size={30} className="shrink-0 text-white/80" />
+          <div><p className="text-xs font-semibold uppercase tracking-[0.16em] text-textSecondary">Projeção até a prova</p><h2 className="mt-1 text-2xl font-semibold">Quanto ainda cabe no seu plano</h2><p className="mt-2 max-w-2xl text-sm text-textSecondary">O cálculo usa a meta diária configurada e soma o resultado às questões que você já registrou neste guia.</p></div>
+          <CalendarClock size={30} className="shrink-0 text-textSecondary" />
         </div>
         {projection.examDate ? (
           <>
@@ -71,17 +109,17 @@ export default async function CycleDebugPage({ searchParams }: { searchParams?: 
               <ProjectionMetric label="Questões adicionais" value={number.format(projection.additionalQuestions ?? 0)} emphasized />
               <ProjectionMetric label="Total projetado" value={number.format(projection.projectedTotal ?? 0)} emphasized />
             </div>
-            <div className="mt-4 rounded-2xl bg-surface/10 p-4 text-sm text-white/85">
-              <strong className="text-white">Conta:</strong> {projection.daysRemaining} dias × {projection.dailyQuestionsGoal} questões/dia = {number.format(projection.additionalQuestions ?? 0)} novas questões. Com as {number.format(projection.completedQuestions)} já feitas, a projeção chega a {number.format(projection.projectedTotal ?? 0)}.
+            <div className="mt-4 rounded-2xl bg-elevated p-4 text-sm text-textSecondary">
+              <strong className="text-textPrimary">Conta:</strong> {projection.daysRemaining} dias × {projection.dailyQuestionsGoal} questões/dia = {number.format(projection.additionalQuestions ?? 0)} novas questões. Com as {number.format(projection.completedQuestions)} já feitas, a projeção chega a {number.format(projection.projectedTotal ?? 0)}.
               {projection.completedQuestions > 0 ? <span className="mt-2 block">Seu ritmo registrado é de {number.format(projection.currentDailyAverage)} questões/dia; mantido esse ritmo, seriam cerca de {number.format(projection.projectedAtCurrentPace ?? 0)} no total até a prova.</span> : null}
             </div>
           </>
         ) : (
-          <div className="mt-6 rounded-2xl bg-surface/10 p-5"><h3 className="font-semibold">Defina a data da prova para ativar a projeção</h3><p className="mt-1 text-sm text-white/80">A meta diária já está em {projection.dailyQuestionsGoal} questões. Falta apenas informar quando será a prova.</p><Link href="/configuracoes" className="mt-4 inline-flex items-center gap-2 rounded-xl bg-surface px-4 py-2.5 text-sm font-semibold text-primary"><Settings size={16} /> Abrir configurações</Link></div>
+          <div className="mt-6 rounded-2xl bg-elevated p-5"><h3 className="font-semibold">Defina a data da prova para ativar a projeção</h3><p className="mt-1 text-sm text-textSecondary">A meta diária já está em {projection.dailyQuestionsGoal} questões. Falta apenas informar quando será a prova.</p><Link href="/configuracoes" className="mt-4 inline-flex items-center gap-2 rounded-xl bg-surface px-4 py-2.5 text-sm font-semibold text-primary"><Settings size={16} /> Abrir configurações</Link></div>
         )}
       </section>
 
-      <section className="grid gap-5 xl:grid-cols-2">
+      <section className={styles.columns}>
         <article className="rounded-3xl border border-slate-200 bg-surface p-5 dark:border-white/5 dark:bg-panelDark sm:p-6">
           <h2 className="text-lg font-semibold">Frequência por assunto</h2>
           <div className="mt-4 max-h-[32rem] space-y-4 overflow-auto pr-1">
@@ -89,7 +127,7 @@ export default async function CycleDebugPage({ searchParams }: { searchParams?: 
           </div>
         </article>
         <article className="rounded-3xl border border-slate-200 bg-surface p-5 dark:border-white/5 dark:bg-panelDark sm:p-6">
-          <h2 className="text-lg font-semibold">Sequência simulada</h2><p className="mt-1 text-sm text-textSecondary">As primeiras escolhas previstas pelo ciclo atual.</p>
+          <h2 className="text-lg font-semibold">Sequência simulada</h2><p className="mt-1 text-sm text-textSecondary">Ordem prevista pela simulação por pesos.</p>
           <div className="mt-4 max-h-[32rem] overflow-auto rounded-2xl bg-slate-50 p-4 text-sm dark:bg-elevated">{debug.simulation.map((row) => <p key={row.session} className="border-b border-slate-200 py-2 last:border-0 dark:border-white/5"><b>#{row.session}</b> · {row.discipline} → {row.subject}</p>)}</div>
         </article>
       </section>
@@ -98,5 +136,5 @@ export default async function CycleDebugPage({ searchParams }: { searchParams?: 
 }
 
 function ProjectionMetric({ label, value, emphasized = false }: { label: string; value: string; emphasized?: boolean }) {
-  return <article className={`rounded-2xl p-4 ${emphasized ? "bg-surface text-primary" : "bg-surface/10"}`}><p className={`text-xs font-semibold uppercase tracking-wider ${emphasized ? "text-primary/70" : "text-white/65"}`}>{label}</p><p className="mt-2 text-2xl font-semibold">{value}</p></article>;
+  return <article className={`rounded-2xl p-4 ${emphasized ? "bg-surface text-primary" : "bg-surface/10"}`}><p className={`text-xs font-semibold uppercase tracking-wider ${emphasized ? "text-primary/70" : "text-textSecondary"}`}>{label}</p><p className="mt-2 text-2xl font-semibold">{value}</p></article>;
 }

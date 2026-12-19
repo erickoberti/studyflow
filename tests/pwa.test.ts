@@ -37,3 +37,11 @@ test("assets essenciais do PWA são públicos e atualização é verificada", ()
   assert.ok(status.includes("registration?.update()")); assert.ok(status.includes("controllerchange"));
   assert.ok(status.includes('navigator.serviceWorker.register("/sw.js")'));
 });
+
+test("a reconexão e a instalação do worker preservam o formulário aberto", () => {
+  const config = readFileSync(resolve(root, "next.config.mjs"), "utf8");
+  const status = readFileSync(resolve(root, "src/components/pwa-connection-status.tsx"), "utf8");
+  assert.match(config, /reloadOnOnline: false/);
+  assert.doesNotMatch(status.slice(0, status.indexOf("const conflicts")), /location\.reload/);
+  assert.match(status, /disabled=\{!healthy\}[^>]*onClick=\{\(\) => window\.location\.reload\(\)\}/);
+});

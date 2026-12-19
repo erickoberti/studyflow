@@ -2,13 +2,16 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { BarChart3, CheckCircle2, Clock3, History, Scale, Send } from "lucide-react";
+import { Entry, Jump, PageTitle, PanelTitle, Summary } from "./horizon-resources";
+import ui from "./horizon-resources.module.css";
+import { ClipboardCheck, Plus, Scale, Send, X } from "lucide-react";
 import { distributeQuestionsByWeight } from "@/lib/phase-five";
 
 type Discipline = { id: string; name: string; weight: number };
 type Exam = { id: string; title: string; takenAt: string; durationMinutes: number; totalQuestions: number; correct: number; wrong: number; percentage: number; notes: string | null; results: Array<{ id: string; questions: number; correct: number; percentage: number; discipline: { name: string } }> };
 
 export function MockExamManager({ disciplines, exams }: { disciplines: Discipline[]; exams: Exam[] }) {
+  const [open, setOpen] = useState(false);
   const router = useRouter();
   const [submitting, setSubmitting] = useState(false);
   const [total, setTotal] = useState(100);
@@ -40,8 +43,13 @@ export function MockExamManager({ disciplines, exams }: { disciplines: Disciplin
     }
   }
 
-  return <div className="space-y-7">
-    <section className="grid gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(320px,0.65fr)]">
+  const average = exams.length ? exams.reduce((sum, exam) => sum + exam.percentage, 0) / exams.length : null;
+  const best = exams.length ? Math.max(...exams.map(exam => exam.percentage)) : null;
+  return <div className={ui.stack}>
+    <PageTitle action={<button type="button" aria-expanded={open} className={open ? ui.outline : ui.solid} onClick={() => setOpen(!open)}>
+      {open ? <><X size={16}/> Fechar</> : <><Plus size={16}/> Registrar simulado</>}
+    </button>}>Simulados</PageTitle>
+    <div hidden={!open}>
       <form action={submit} className="rounded-3xl border border-slate-200 bg-surface p-5 shadow-sm dark:border-white/5 dark:bg-panelDark sm:p-7">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between"><div><p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">Novo simulado</p><h2 className="mt-1 text-2xl font-semibold">Registrar resultado</h2><p className="mt-1 text-sm text-textSecondary">Os resultados ficam isolados do ciclo e das sessões comuns.</p></div><Scale className="text-primary" /></div>
         <div className="mt-6 grid gap-4 sm:grid-cols-3">
@@ -55,10 +63,32 @@ export function MockExamManager({ disciplines, exams }: { disciplines: Disciplin
         <div className="mt-5 flex flex-col gap-3 rounded-2xl bg-primary/5 p-4 sm:flex-row sm:items-center sm:justify-between"><div><p className="text-sm font-semibold">{calculated.questions} questões · {calculated.correct} acertos</p><p className="text-xs text-textSecondary">{calculated.questions ? (calculated.correct / calculated.questions * 100).toFixed(1) : "0.0"}% de aproveitamento</p></div><button disabled={submitting} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-white disabled:opacity-60"><Send size={16} /> {submitting ? "Salvando..." : "Salvar simulado"}</button></div>
         {message ? <p role="status" className="mt-3 text-sm font-semibold text-primary">{message}</p> : null}
       </form>
-      <aside className="space-y-4"><Metric icon={History} label="Simulados realizados" value={String(exams.length)} /><Metric icon={BarChart3} label="Média histórica" value={`${(exams.length ? exams.reduce((sum, exam) => sum + exam.percentage, 0) / exams.length : 0).toFixed(1)}%`} /><Metric icon={CheckCircle2} label="Melhor resultado" value={`${(exams.length ? Math.max(...exams.map((exam) => exam.percentage)) : 0).toFixed(1)}%`} /><div className="rounded-3xl border border-primary/20 bg-primary/5 p-5"><p className="text-sm font-semibold text-primary">Como a distribuição funciona</p><p className="mt-2 text-sm leading-6 text-textSecondary dark:text-textSecondary">O peso da disciplina é a soma dos pesos dos seus assuntos ativos. O arredondamento preserva exatamente o total planejado.</p></div></aside>
+    </div>
+    <section className={ui.panel + " " + ui.stack}>
+      <PanelTitle action={<Jump href="/estatisticas">Desempenho</Jump>}>Prova objetiva</PanelTitle>
+      <Summary items={[["Simulados", exams.length], ["Melhor resultado", best === null ? "—" : best.toFixed(1) + "%"], ["Média histórica", average === null ? "—" : average.toFixed(1) + "%"]]} />
+      <p className={ui.caption}>Os simulados ficam separados das questões de treino.</p>
     </section>
-    <section><div className="mb-4"><p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">Histórico</p><h2 className="text-2xl font-semibold">Evolução nos simulados</h2></div><div className="grid gap-4 lg:grid-cols-2">{exams.map((exam) => <article key={exam.id} className="rounded-2xl border bg-surface p-5 dark:border-white/5 dark:bg-panelDark"><div className="flex items-start justify-between gap-4"><div><h3 className="font-semibold">{exam.title}</h3><p className="text-xs text-textSecondary">{new Date(exam.takenAt).toLocaleDateString("pt-BR", { timeZone: "UTC" })} · {exam.durationMinutes} min</p></div><span className="rounded-full bg-primary/10 px-3 py-1 text-lg font-semibold text-primary">{exam.percentage.toFixed(1)}%</span></div><div className="mt-4 h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-elevated"><div className="h-full bg-primary" style={{ width: `${Math.min(100, exam.percentage)}%` }} /></div><p className="mt-3 text-sm font-semibold">{exam.correct} acertos · {exam.wrong} erros · {exam.totalQuestions} questões</p><div className="mt-4 grid gap-2 sm:grid-cols-2">{exam.results.map((result) => <div key={result.id} className="rounded-xl bg-slate-50 p-3 dark:bg-elevated"><p className="truncate text-xs font-bold">{result.discipline.name}</p><p className="mt-1 text-sm font-semibold">{result.percentage.toFixed(0)}% <span className="font-normal text-textSecondary">({result.correct}/{result.questions})</span></p></div>)}</div>{exam.notes ? <p className="mt-4 text-sm text-textSecondary">{exam.notes}</p> : null}</article>)}{!exams.length ? <div className="rounded-2xl border border-dashed p-8 text-center text-sm text-textSecondary lg:col-span-2">Nenhum simulado registrado neste guia.</div> : null}</div></section>
+    <section className={ui.panel}>
+      <PanelTitle>Resultados</PanelTitle>
+      {exams.map(exam => <details key={exam.id} className="border-b border-[var(--bd)] last:border-0">
+        <summary className="list-none">
+          <Entry icon={ClipboardCheck} title={exam.title} detail={new Date(exam.takenAt).toLocaleDateString("pt-BR", { timeZone: "UTC" }) + " · " + exam.correct + " de " + exam.totalQuestions + " acertos · " + exam.wrong + " erros · " + exam.durationMinutes + " min"} value={exam.percentage.toFixed(1) + "% ⌄"}/>
+        </summary>
+        <div className="pb-4">
+          {exam.results.map(result => <div className={ui.heading + " py-1"} key={result.id}>
+            <span>{result.discipline.name}</span><span>{result.correct}/{result.questions} · {result.percentage.toFixed(0)}%</span>
+          </div>)}
+          {exam.notes && <p className={ui.caption}>{exam.notes}</p>}
+        </div>
+      </details>)}
+      {!exams.length && <p className={ui.caption + " mt-4"}>Nenhum simulado registrado neste guia.</p>}
+    </section>
+    <section className={ui.panel}>
+      <PanelTitle>Distribuição das questões</PanelTitle>
+      <p className={ui.caption + " mt-3"}>Sugestão para {total} questões. O peso de cada matéria corresponde à soma dos pesos dos assuntos ativos.</p>
+      {distributeQuestionsByWeight(total, disciplines).map((item,index) => <Entry key={item.id} icon={Scale} tone={index} title={item.name} detail={item.questions + " questões"} value={item.percentage.toFixed(1) + "%"}/>)}
+      {!disciplines.length && <Jump href="/base">Cadastrar matérias</Jump>}
+    </section>
   </div>;
 }
-
-function Metric({ icon: Icon, label, value }: { icon: typeof Clock3; label: string; value: string }) { return <article className="rounded-2xl border bg-surface p-5 dark:border-white/5 dark:bg-panelDark"><div className="flex items-center justify-between"><p className="text-sm font-semibold text-textSecondary">{label}</p><Icon size={18} className="text-primary" /></div><p className="mt-2 text-3xl font-semibold">{value}</p></article>; }

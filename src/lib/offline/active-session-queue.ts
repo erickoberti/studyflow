@@ -1,5 +1,7 @@
 "use client";
 
+import { finishStudyDate } from "@/lib/study-date";
+
 export const OFFLINE_SESSION_SCHEMA_VERSION = 2;
 export const OFFLINE_SESSION_DB_NAME = "studyflow-active-sessions";
 const OFFLINE_SESSION_CHANGE_EVENT = "studyflow-offline-session-change";
@@ -48,6 +50,7 @@ export type OfflineSessionPayload = {
   difficulty: OfflineDifficulty;
   notes: string | null;
   date: string;
+  studyDay?: string;
 };
 
 export type OfflineSessionOperation = {
@@ -66,6 +69,7 @@ export type OfflineSessionOperation = {
 };
 
 export type OfflineActiveStudySession = OfflineSessionPayload & {
+  standalone?: boolean;
   userId: string;
   studyGuideId: string;
   status: "ACTIVE" | "PAUSED" | "FINISHED" | "CANCELLED";
@@ -74,6 +78,8 @@ export type OfflineActiveStudySession = OfflineSessionPayload & {
 };
 
 export interface OfflineSessionQueueStorage {
+  // START_SESSION must check for an open timer and write both records atomically.
+  enqueue(operation: OfflineSessionOperation, session: OfflineActiveStudySession): Promise<void>;
   putOperation(operation: OfflineSessionOperation): Promise<void>;
   getOperations(userId: string, studyGuideId: string): Promise<OfflineSessionOperation[]>;
   putSession(session: OfflineActiveStudySession): Promise<void>;
@@ -105,8 +111,19 @@ function uuid() {
   return `op-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
-function sessionKey(userId: string, studyGuideId: string) {
-  return `${userId}:${studyGuideId}`;
+function sessionKey(userId: string, studyGuideId: string, standalone = false) {
+  // Preserve the existing key for timers and keep the last manual record separate.
+  return standalone ? `standalone:${userId}:${studyGuideId}` : `${userId}:${studyGuideId}`;
+}
+
+function keyForSession(session: OfflineActiveStudySession) {
+  return sessionKey(session.userId, session.studyGuideId, session.standalone);
+}
+
+function ensureTimerAvailable(current: OfflineActiveStudySession | undefined) {
+  if (current?.status === "ACTIVE" || current?.status === "PAUSED") {
+    throw new Error("Já existe uma sessão ativa ou pausada neste guia. Finalize ou cancele essa sessão antes de iniciar outra.");
+  }
 }
 
 function ensurePayload(payload: OfflineSessionPayload) {
@@ -155,12 +172,21 @@ export class MemoryOfflineSessionQueue implements OfflineSessionQueueStorage {
   private sessions: Map<string, OfflineActiveStudySession>;
   constructor(state: MemoryOfflineSessionQueueState = { operations: new Map(), sessions: new Map() }) { this.operations = state.operations; this.sessions = state.sessions; }
 
+  async enqueue(operation: OfflineSessionOperation, session: OfflineActiveStudySession) {
+    if (operation.type === "START_SESSION") ensureTimerAvailable(this.sessions.get(keyForSession(session)));
+    const copy = structuredClone({ operation, session });
+    this.operations.set(operation.operationId, copy.operation);
+    this.sessions.set(keyForSession(session), copy.session);
+  }
+
   async putOperation(operation: OfflineSessionOperation) { this.operations.set(operation.operationId, structuredClone(operation)); }
   async getOperations(userId: string, studyGuideId: string) {
     return [...this.operations.values()].filter((item) => item.userId === userId && item.studyGuideId === studyGuideId).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map((item) => structuredClone(item));
   }
-  async putSession(session: OfflineActiveStudySession) { this.sessions.set(sessionKey(session.userId, session.studyGuideId), structuredClone(session)); }
-  async getSession(userId: string, studyGuideId: string) { return structuredClone(this.sessions.get(sessionKey(userId, studyGuideId)) ?? null); }
+  async putSession(session: OfflineActiveStudySession) { this.sessions.set(keyForSession(session), structuredClone(session)); }
+  async getSession(userId: string, studyGuideId: string) {
+    return structuredClone(this.sessions.get(sessionKey(userId, studyGuideId)) ?? this.sessions.get(sessionKey(userId, studyGuideId, true)) ?? null);
+  }
   async updateOperation(operationId: string, patch: Partial<OfflineSessionOperation>) {
     const current = this.operations.get(operationId); if (current) this.operations.set(operationId, { ...current, ...structuredClone(patch) });
   }
@@ -202,14 +228,44 @@ async function transaction(storeName: "operations" | "sessions", mode: IDBTransa
 }
 
 export class IndexedDbOfflineSessionQueue implements OfflineSessionQueueStorage {
+  async enqueue(operation: OfflineSessionOperation, session: OfflineActiveStudySession) {
+    const database = await openDatabase();
+    await new Promise<void>((resolve, reject) => {
+      const tx = database.transaction(["operations", "sessions"], "readwrite");
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error ?? new Error("A gravação da sessão offline foi cancelada."));
+      const sessions = tx.objectStore("sessions");
+      const storageKey = keyForSession(session);
+      function write(current?: StoredSession) {
+        try {
+          ensureTimerAvailable(current);
+          tx.objectStore("operations").put(operation);
+          sessions.put({ ...session, storageKey } satisfies StoredSession);
+        } catch (error) {
+          tx.abort();
+          reject(error);
+        }
+      }
+      if (operation.type === "START_SESSION") {
+        // A separate getSession() would allow another tab to start between the read and write.
+        const existing = sessions.get(storageKey);
+        existing.onsuccess = () => write(existing.result);
+      } else {
+        write();
+      }
+    });
+    emitQueueChange();
+  }
   async putOperation(operation: OfflineSessionOperation) { await requestResult((await transaction("operations", "readwrite")).put(operation)); emitQueueChange(); }
   async getOperations(userId: string, studyGuideId: string) {
     const values = await requestResult((await transaction("operations", "readonly")).index("byAccountGuide").getAll(IDBKeyRange.only([userId, studyGuideId]))) as OfflineSessionOperation[];
     return values.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }
-  async putSession(session: OfflineActiveStudySession) { await requestResult((await transaction("sessions", "readwrite")).put({ ...session, storageKey: sessionKey(session.userId, session.studyGuideId) } satisfies StoredSession)); emitQueueChange(); }
+  async putSession(session: OfflineActiveStudySession) { await requestResult((await transaction("sessions", "readwrite")).put({ ...session, storageKey: keyForSession(session) } satisfies StoredSession)); emitQueueChange(); }
   async getSession(userId: string, studyGuideId: string) {
-    const value = await requestResult((await transaction("sessions", "readonly")).get(sessionKey(userId, studyGuideId))) as StoredSession | undefined;
+    const store = await transaction("sessions", "readonly");
+    const value = (await requestResult(store.get(sessionKey(userId, studyGuideId))) ??
+      await requestResult(store.get(sessionKey(userId, studyGuideId, true)))) as StoredSession | undefined;
     if (!value) return null; const session = { ...value }; Reflect.deleteProperty(session, "storageKey"); return session;
   }
   async updateOperation(operationId: string, patch: Partial<OfflineSessionOperation>) {
@@ -238,7 +294,7 @@ export async function persistServerActiveSession(input: {
   session: { id: string; mode: OfflineStudyMode; status: "ACTIVE" | "PAUSED"; version: number; startedAt: string; accumulatedSeconds: number; pausedAt: string | null; cycle: { entryId: string } | null; discipline: { id: string; name: string }; subject: { id: string; name: string } };
 }) {
   const current = await offlineSessionQueue.getSession(input.userId, input.studyGuideId);
-  if (current?.pendingSync) return current;
+  if (current?.pendingSync && !current.standalone) return current;
   const now = new Date().toISOString();
   const session: OfflineActiveStudySession = {
     userId: input.userId, studyGuideId: input.studyGuideId, localSessionId: input.session.id,
@@ -262,12 +318,17 @@ export async function queueOfflineSessionOperation(input: {
 }, storage: OfflineSessionQueueStorage = offlineSessionQueue) {
   const now = input.now ?? new Date().toISOString();
   const session = { ...input.session };
+  if (session.userId !== input.userId || session.studyGuideId !== input.studyGuideId) throw new Error("A sessão pertence a outra conta ou guia.");
+  if (input.type === "CREATE_STANDALONE_SESSION") session.standalone = true;
   if (input.type === "PAUSE_SESSION" && session.status === "ACTIVE") {
     session.accumulatedSeconds += Math.max(0, Math.floor((new Date(now).getTime() - new Date(session.pausedAt ?? session.startedAt).getTime()) / 1000));
     session.status = "PAUSED"; session.pausedAt = now;
   } else if (input.type === "RESUME_SESSION" && session.status === "PAUSED") {
     session.status = "ACTIVE"; session.pausedAt = now;
   } else if (input.type === "FINISH_SESSION" || input.type === "CREATE_STANDALONE_SESSION") {
+    if (input.type === "FINISH_SESSION" && session.studyDay !== undefined) {
+      session.date = finishStudyDate(session.studyDay, new Date(now)).toISOString();
+    }
     session.status = "FINISHED"; session.finishedAt = now;
   } else if (input.type === "CANCEL_SESSION") {
     session.status = "CANCELLED"; session.finishedAt = now;
@@ -275,8 +336,7 @@ export async function queueOfflineSessionOperation(input: {
   session.updatedAt = now; session.pendingSync = true;
   const previous = (await storage.getOperations(input.userId, input.studyGuideId)).filter((item) => item.payload.localSessionId === session.localSessionId).at(-1);
   const operation = createOfflineSessionOperation({ operationId: input.operationId, dependsOnOperationId: previous?.operationId, userId: input.userId, studyGuideId: input.studyGuideId, type: input.type, payload: session, createdAt: now });
-  await storage.putOperation(operation);
-  await storage.putSession(session);
+  await storage.enqueue(operation, session);
   return { operation, session };
 }
 
@@ -293,15 +353,15 @@ export async function startOfflineActiveSession(input: {
     correct: 0, wrong: 0, difficulty: null, notes: null, date: now, updatedAt: now, pendingSync: true,
   };
   const operation = createOfflineSessionOperation({ operationId, userId: input.userId, studyGuideId: input.studyGuideId, type: "START_SESSION", payload: session, createdAt: now });
-  await storage.putOperation(operation); await storage.putSession(session);
+  await storage.enqueue(operation, session);
   return { operation, session };
 }
 
 export async function createStandaloneOfflineSession(input: Omit<OfflineActiveStudySession, "localSessionId" | "serverSessionId" | "serverVersion" | "status" | "updatedAt" | "pendingSync">, storage: OfflineSessionQueueStorage = offlineSessionQueue) {
   if (input.scope !== "GENERAL" && !input.subjectId) throw new Error("O estudo avulso offline exige subjectId.");
   const operationId = uuid(); const now = new Date().toISOString();
-  const session: OfflineActiveStudySession = { ...input, localSessionId: `offline-${operationId}`, serverSessionId: null, serverVersion: null, status: "FINISHED", updatedAt: now, pendingSync: true };
+  const session: OfflineActiveStudySession = { ...input, standalone: true, localSessionId: `offline-${operationId}`, serverSessionId: null, serverVersion: null, status: "FINISHED", updatedAt: now, pendingSync: true };
   const operation = createOfflineSessionOperation({ operationId, userId: input.userId, studyGuideId: input.studyGuideId, type: "CREATE_STANDALONE_SESSION", payload: session, createdAt: now });
-  await storage.putOperation(operation); await storage.putSession(session);
+  await storage.enqueue(operation, session);
   return { operation, session };
 }

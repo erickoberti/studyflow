@@ -163,7 +163,10 @@ test("falha de rede é tratada sem marcar revisão e migration é aditiva", () =
   assert.match(review, /catch[\s\S]*Falha de rede/);
   assert.match(cycle, /reviewSchedule\.updateMany[\s\S]*status: "COMPLETED"/);
   assert.match(cycle, /pendingReviews === 0/);
-  assert.match(reviewPage, /nextBySubject/);
+  const api = readFileSync(resolve(process.cwd(), "src/app/api/reviews/route.ts"), "utf8");
+  assert.doesNotMatch(reviewPage, /nextBySubject/);
+  assert.match(api, /id: review\.id, userId: session\.user\.id, studyGuideId: guide\.id, status: ReviewStatus\.PENDING, dueAt: review\.dueAt/);
+  assert.match(cycle, /where: \{ id: due\.id, userId, studyGuideId/);
   assert.doesNotMatch(migration, /DROP\s+(?:TABLE|COLUMN|TYPE)|TRUNCATE|DELETE\s+FROM|ALTER\s+COLUMN/i);
   assert.match(migration, /CREATE TABLE "DailyGoalSettings"/);
 });

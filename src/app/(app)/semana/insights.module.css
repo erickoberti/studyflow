@@ -1,0 +1,81 @@
+.screen {
+  container-type:inline-size;
+  color:var(--txt);
+  font-size:14px;
+  line-height:1.45;
+  font-variant-numeric:tabular-nums;
+  letter-spacing:-.012em;
+  overflow-wrap:anywhere;
+}
+.screen, .stack, .paper { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; align-content:start }
+.paper { padding:20px; background:var(--cardbg); border:1px solid var(--bd); border-radius:var(--round); box-shadow:var(--shadow); gap:14px }
+.screen h2 { font-size:17px; line-height:1.3; font-weight:700; color:var(--txt); letter-spacing:-.025em }
+.screen small, .metrics dt, .screen p { display:block; font-size:13px; color:var(--minor); line-height:1.5 }
+.screen b, .screen strong { font-weight:650 }
+.screen a { display:inline-flex; align-items:center; gap:6px; color:var(--brand); font-weight:650; font-size:13px }
+.screen a:hover { text-decoration:underline }
+.screen :is(a,button,summary):focus-visible { outline:2px solid var(--brand); outline-offset:2px }
+.row, .note { display:flex; align-items:center; justify-content:space-between; gap:8px 12px; flex-wrap:wrap }
+.note { padding:12px 15px; font-size:13px; background:var(--wash); border-radius:12px }
+.note b, .metrics dd { color:var(--brand) }
+.tabs { display:flex; align-items:center; flex-wrap:wrap; max-width:100%; background:var(--cardbg); padding:4px; border:1px solid var(--bd); border-radius:14px; gap:3px }
+.tabs :is(a,button) { flex:auto; justify-content:center; border-radius:10px; font-size:13px; color:var(--minor); font-weight:600; padding:8px 13px; min-height:36px }
+.tabs :is([aria-current=page],[aria-pressed=true]), .tabs :is(a,button):hover { color:var(--brand); background:var(--wash); text-decoration:none }
+.metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px }
+.metrics > div + div { padding-left:18px; border-left:1px solid var(--bd) }
+.metrics dd { font-size:clamp(24px,3.3cqi,34px); font-weight:650; line-height:1.3; letter-spacing:-.045em; margin:3px 0 }
+.metrics dd em { color:var(--minor); font-size:16px; font-weight:500; font-style:normal; letter-spacing:0 }
+.track { height:8px; background:var(--bd); border-radius:20px; position:relative }
+.track span { display:block; height:100%; border-radius:inherit; background:var(--brand) }
+.track i { position:absolute; top:-3px; bottom:-3px; width:2px; background:var(--txt) }
+.row + .track { margin-top:8px }
+.pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px }
+.badge { background:var(--wash); color:var(--brand); font-weight:650; border-radius:12px; font-size:13px; padding:5px 10px }
+.item, .stat { display:flex; justify-content:space-between; align-items:center; gap:14px; padding-top:12px; border-top:1px solid var(--bd) }
+.item > div { flex:1 }
+.item strong { color:var(--brand) }
+.stat { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) 56px }
+.stat strong { text-align:right }
+.legend { display:flex; align-items:center; gap:6px; font-size:13px; color:var(--minor) }
+.legend i { display:block; background:var(--right); height:10px; width:10px; border-radius:3px }
+.legend i + i { margin-left:8px; background:var(--wrong) }
+.volume, .activity { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:5px; text-align:center; color:var(--minor); font-size:13px }
+.volume button { display:grid; grid-template-rows:auto 130px auto; gap:6px; border-radius:12px; align-items:end; padding:8px 0; border:1px solid transparent }
+.volume button:hover, .plot button:hover, .volume button[aria-pressed=true] { background:var(--wash); color:var(--brand) }
+.volume button[aria-pressed=true] { border-color:var(--brand) }
+.column { width:min(42px,62%); height:100%; margin:auto; display:flex; flex-direction:column; justify-content:end }
+.column > span:first-child { border-radius:6px 6px 0 0 }
+.column > span:last-child { border-radius:3px 3px 0 0 }
+.column[data-empty=true] { border-bottom:2px solid var(--bd) }
+.plot { display:grid; grid-template-columns:35px repeat(14,minmax(0,1fr)); gap:2px; height:100px; margin:12px 0 28px; font-size:11px; color:var(--minor); background:linear-gradient(to bottom,var(--bd) 1px,transparent 1px, transparent 49%,var(--bd) 50%,transparent 51%,transparent calc(100% - 1px),var(--bd) 100%) }
+.plot > div { margin-block:-5px; display:flex; flex-direction:column; justify-content:space-between; background:var(--cardbg) }
+.plot button { display:flex; align-items:end; justify-content:center; position:relative; min-width:0 }
+.plot button span { width:min(20px,75%); min-height:3px; border-radius:4px 4px 0 0 }
+.plot button b { position:absolute; bottom:-20px; font-weight:500 }
+.plot button[aria-pressed=true] span { outline:2px solid var(--brand); outline-offset:1px }
+.plot button[aria-pressed=true] b { color:var(--brand); font-weight:bold; text-decoration:underline }
+.calendar { display:grid; grid-template-columns:repeat(14,minmax(0,1fr)); gap:5px }
+.calendar > div { background:var(--bg); border-radius:9px; font-size:12px; text-align:center; padding-block:6px; color:var(--minor) }
+.calendar > div[data-active=true] { background:var(--wash); color:var(--brand) }
+.calendar b { display:block }
+.activity div { display:flex; flex-direction:column; justify-content:end; align-items:center; gap:3px; font-size:12px }
+.activity span { width:55%; max-width:42px; background:var(--tone); border-radius:6px 6px 0 0 }
+@container (max-width:740px) {
+  .pair { grid-template-columns:minmax(0,1fr) }
+  .metrics { grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px 10px }
+  .metrics > div:nth-child(odd) { padding-left:0; border-left:0 }
+  .metrics > div:nth-child(even) { padding-left:12px }
+  .calendar { grid-template-columns:repeat(7,minmax(0,1fr)) }
+}
+@container (max-width:520px) {
+  .paper { padding:15px; gap:12px }
+  .tabs :is(a,button) { font-size:12px; padding:8px }
+  .volume { gap:1px; font-size:12px }
+  .volume button { grid-template-rows:auto 100px auto }
+  .volume strong { display:block }
+  .screen small,.metrics dt,.activity div { font-size:12px }
+  .stat { grid-template-columns:minmax(0,1fr) auto; gap:8px }
+  .stat .track { grid-row:2; grid-column:1/-1 }
+  .plot { gap:1px; font-size:10px; grid-template-columns:30px repeat(14,minmax(0,1fr)) }
+  .plot button span { width:65% }
+}

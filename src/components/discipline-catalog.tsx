@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { MoreVertical, Pencil, Plus, Search } from "lucide-react";
+import { Entry, PanelTitle, Jump } from "./horizon-resources";
+import ui from "./horizon-resources.module.css";
+import { BookOpen, MoreVertical, Pencil, Plus, Search } from "lucide-react";
 import { deleteGuideDisciplineAction, deleteSubjectAction } from "@/app/actions";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import styles from "./discipline-catalog.module.css";
@@ -10,12 +12,12 @@ import { TecReference, type TecStudyReference } from "./study-ui";
 import { normalizeStudySearch } from "@/lib/study-insights";
 
 type Topic = { id: string; name: string; groupName?: string | null; weight: number; notes: string | null; tecReference: string | null; programReferences?: (TecStudyReference & { round: number; position: number })[]; active: boolean; questions: number; percentage: number; studied: boolean };
-type Group = { id: string; name: string; active: boolean; topics: Topic[] };
+type Group = { id: string; name: string; active: boolean; positions: number; topics: Topic[] };
 
-export function DisciplineCatalog({ groups }: { groups: Group[] }) {
+export function DisciplineCatalog({ groups, initialDiscipline }: { groups: Group[]; initialDiscipline?: string }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
-  const [discipline, setDiscipline] = useState("");
+  const [discipline, setDiscipline] = useState(groups.find(group => group.id === initialDiscipline)?.id ?? "");
   const selectedMatter = groups.find(group => group.id === discipline);
   const studied = selectedMatter?.topics.filter(topic => topic.studied).length ?? 0;
   const questions = selectedMatter?.topics.reduce((sum, topic) => sum + topic.questions, 0) ?? 0;
@@ -41,6 +43,24 @@ export function DisciplineCatalog({ groups }: { groups: Group[] }) {
   }
 
   return <div className={styles.catalog}>
+    {!!groups.length && <section className={ui.panel + " " + ui.index}>
+      <PanelTitle action={<Jump href="/guias">Guias</Jump>}>Disciplinas</PanelTitle>
+      <div className={styles.directory}>
+        {groups.map((group, index) => <button type="button" key={group.id} aria-pressed={discipline === group.id}
+          onClick={() => {
+            setDiscipline(group.id === discipline ? "" : group.id);
+            setQuery("");
+            setFilter("all");
+            document.getElementById("assuntos")?.focus();
+          }}>
+          <Entry icon={BookOpen} tone={index} title={group.name} detail={group.topics.length + " assuntos"}
+            value={<span className={ui.chip}>{!group.active ? "Pausada" : group.positions ? group.positions + "× por volta" : "Fora do ciclo"}</span>} />
+        </button>)}
+      </div>
+    </section>}
+    <div id="assuntos" tabIndex={-1} className="scroll-mt-24">
+      <PanelTitle action={<Jump href="/editais">Edital</Jump>}>{selectedMatter?.name ?? "Todos os assuntos"}</PanelTitle>
+    </div>
     <div className={styles.filters}>
       <label className={styles.search}><Search size={17} aria-hidden /><input aria-label="Buscar matéria ou assunto" placeholder="Buscar matéria, assunto ou tópico Tec…" value={query} onChange={event => setQuery(event.target.value)} /></label>
       <select aria-label="Filtrar por matéria" value={discipline} onChange={event => setDiscipline(event.target.value)}>
@@ -51,7 +71,7 @@ export function DisciplineCatalog({ groups }: { groups: Group[] }) {
         {[["all", "Todos"], ["weight", "Peso 2+"], ["low", "Acertos <70%"]].map(([id, label]) => <button type="button" key={id} aria-pressed={filter === id} onClick={() => setFilter(id)}>{label}</button>)}
       </div>
     </div>
-    <p className={styles.result} role="status">{count} {count === 1 ? "assunto" : "assuntos"} em {visible.length} {visible.length === 1 ? "matéria" : "matérias"} · Matéria → Assunto → Subassunto</p>
+    <p className={styles.result} role="status">{count} {count === 1 ? "assunto" : "assuntos"} em {visible.length} {visible.length === 1 ? "matéria" : "matérias"}</p>
     {selectedMatter ? <section className={styles.matterSummary} aria-label={`Progresso de ${selectedMatter.name}`}>
       <p><strong>{selectedMatter.name}</strong> · {studied}/{selectedMatter.topics.length} assuntos estudados · {questions ? `${questions} questões · ${accuracy.toFixed(0)}% de acertos` : "sem questões registradas"}</p>
       <div role="progressbar" aria-label="Assuntos estudados na matéria" aria-valuemin={0} aria-valuemax={100} aria-valuenow={selectedMatter.topics.length ? Math.round(studied / selectedMatter.topics.length * 100) : 0}><i style={{ width: `${selectedMatter.topics.length ? studied / selectedMatter.topics.length * 100 : 0}%` }} /></div>

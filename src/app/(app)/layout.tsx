@@ -1,11 +1,9 @@
 import { AppShell } from "@/components/app-shell";
-import { ensureAuthenticated } from "@/app/actions";
 import { requireUser } from "@/lib/auth";
 import { getStudyGuideState } from "@/lib/study-guide";
 import { prisma } from "@/lib/prisma";
 
 export default async function ProtectedLayout({ children }: { children: React.ReactNode }) {
-  await ensureAuthenticated();
   const user = await requireUser();
   const state = await getStudyGuideState(user.id);
   // Leitura simples (sem criar registros) da data da prova do guia ativo, para a contagem regressiva do menu.
@@ -21,6 +19,7 @@ export default async function ProtectedLayout({ children }: { children: React.Re
     <AppShell
       examCountdown={examCountdown}
       currentUser={{
+        id: user.id,
         name: user.name,
         email: user.email,
       }}

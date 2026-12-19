@@ -13,11 +13,12 @@ import {
   type OfflineActiveStudySession,
   type OfflineSessionOperationType,
 } from "@/lib/offline/active-session-queue";
+import { studyDayKey } from "@/lib/study-insights";
+import { shiftDayKey } from "@/lib/daily-goals";
 import { calculateElapsedSeconds } from "@/lib/study-timer";
 import { STUDY_ACTIVITY_LABELS, type StudyActivity } from "@/lib/study-activity";
 import { TecReference, type TecStudyReference } from "@/components/study-ui";
 import { useDialogFocus } from "@/components/use-dialog-focus";
-import { disciplineColorStyle } from "@/lib/discipline-color";
 
 type Active = {
   id: string;
@@ -47,7 +48,9 @@ function duration(value: number) {
 
 function relativeDate(value: string | null) {
   if (!value) return "Ainda não estudado";
-  const days = Math.floor((Date.now() - new Date(value).getTime()) / 86_400_000);
+  const today = Date.parse(studyDayKey(new Date()));
+  const studied = Date.parse(studyDayKey(new Date(value)));
+  const days = (today - studied) / 86_400_000;
   return days <= 0 ? "Hoje" : days === 1 ? "Há 1 dia" : `Há ${days} dias`;
 }
 
@@ -133,6 +136,7 @@ export function ActiveStudyPanel({
   const [visualMode, setVisualMode] = useState<"QUESTIONS" | "CONTENT" | "TIMER">(initialActive ? "TIMER" : initialVisualMode ?? (preferredActivity === "QUESTIONS" ? "QUESTIONS" : "CONTENT"));
   const [studyActivity, setStudyActivity] = useState<StudyActivity>(preferredActivity);
   const [advanceCycle, setAdvanceCycle] = useState(true);
+  const [studyDay, setStudyDay] = useState<string | null>(null);
   const [studyMinutes, setStudyMinutes] = useState(defaultMinutes);
   const [correct, setCorrect] = useState(0);
   const [wrong, setWrong] = useState(0);
@@ -143,6 +147,7 @@ export function ActiveStudyPanel({
   const completionRef = useDialogFocus(Boolean(completion), () => setCompletion(null));
 
   const clearFinishForm = useCallback(() => {
+    setStudyDay(null);
     setStudyActivity(preferredActivity);
     setAdvanceCycle(true);
     setStudyMinutes(defaultMinutes);
@@ -153,6 +158,7 @@ export function ActiveStudyPanel({
   }, [defaultMinutes, preferredActivity]);
 
   const openFinish = useCallback((session: Active, elapsed = calculateElapsedSeconds(session), activity?: StudyActivity) => {
+    setStudyDay((day) => day ?? studyDayKey(new Date()));
     if (activity) setStudyActivity(activity);
     setStudyMinutes(elapsed > 0 ? Math.max(1, Math.round(elapsed / 60)) : defaultMinutes);
     setFinishOpen(true);
@@ -230,6 +236,7 @@ export function ActiveStudyPanel({
       const activityType = (body.activityType as StudyActivity | undefined) ?? (Number(body.questions ?? 0) === 0 ? "CLASS" : "QUESTIONS");
       local = {
         ...local,
+        studyDay: typeof body.studyDay === "string" ? body.studyDay : undefined,
         accumulatedSeconds: Number(body.minutes ?? 0) * 60,
         questions: Number(body.questions ?? 0),
         correct: Number(body.correct ?? 0),
@@ -271,7 +278,7 @@ export function ActiveStudyPanel({
   async function act(body: Record<string, unknown>, options?: { openFinish?: boolean; activity?: StudyActivity }) {
     if (actionInFlight.current) return;
     actionInFlight.current = true;
-    const operationBody = { ...body, operationId: crypto.randomUUID() };
+    const operationBody = { ...body, studyGuideId, operationId: crypto.randomUUID() };
     try {
       setBusy(true);
       const data = await command(operationBody);
@@ -341,6 +348,9 @@ export function ActiveStudyPanel({
   const questions = correct + wrong;
   const percentage = questions ? correct / questions * 100 : 0;
   const isQuestions = studyActivity === "QUESTIONS";
+  const today = studyDayKey(new Date());
+  const yesterday = shiftDayKey(today, -1);
+  const validStudyDay = Boolean(studyDay && studyDay.length === 10 && studyDay <= today);
   const validResults = !isQuestions || questions > 0;
   const validMinutes = Number.isInteger(studyMinutes) && studyMinutes > 0;
   const activityLabel = STUDY_ACTIVITY_LABELS[studyActivity];
@@ -357,7 +367,7 @@ export function ActiveStudyPanel({
     <div className={focusMode ? "study-panel mx-auto max-w-4xl" : "study-panel"}>
       <section aria-labelledby="study-subject" className="min-w-0">
         <div className="study-heading">
-          <div className="study-cycle-line"><span className="study-cycle-tag">Ciclo atual · volta {current.round ?? 1}{current.totalRounds ? `/${current.totalRounds}` : ""}</span><span>Posição #{current.position ?? "avulsa"}{referencePresentation && current.position ? ` de ${referencePresentation.positions}` : ""}</span><span className="study-discipline sf-disc sf-disc-tag" style={disciplineColorStyle(current.discipline)}>{current.discipline}</span></div>
+          <div className="study-cycle-line"><span className="study-cycle-tag">Ciclo atual · volta {current.round ?? 1}{current.totalRounds ? `/${current.totalRounds}` : ""}</span><span>Posição #{current.position ?? "avulsa"}{referencePresentation && current.position ? ` de ${referencePresentation.positions}` : ""}</span><span className="study-discipline">{current.discipline}</span></div>
           <h2 id="study-subject">{current.subject}</h2>
           <p data-study-subtitle className="study-subtitle">{current.discipline}</p>
           <div className="study-metadata">
@@ -381,7 +391,7 @@ export function ActiveStudyPanel({
           {visualMode === "QUESTIONS" ? <>
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary dark:text-primary">Meta proposta do ciclo</p>
             <div className="study-target"><p className="text-6xl font-semibold tracking-tight sm:text-7xl">{current.goal}</p><span className="text-lg text-textSecondary dark:text-textSecondary">questões</span></div>
-            <p className="study-description">O cronômetro é flexível e opcional. Ao concluir seu bloco de questões, registre os acertos e o tempo despendido.</p>
+            <p className="study-description">Após a correção no TEC, informe os resultados e o tempo de estudo.</p>
             <div className="study-question-actions"><button disabled={busy} onClick={() => active ? openFinish(active, seconds, "QUESTIONS") : act({ command: "start", mode: "CYCLE", timerRunning: false }, { openFinish: true, activity: "QUESTIONS" })} className={`mt-4 ${actionClass}`}><ListChecks size={14} /> Registrar questões</button><button type="button" className="study-timer-switch" onClick={() => setVisualMode("TIMER")}><Clock3 size={13} /> Usar cronômetro integrado</button></div>
           </> : visualMode === "CONTENT" ? <>
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary dark:text-primary">Sessão de conteúdo</p>
@@ -408,7 +418,7 @@ export function ActiveStudyPanel({
       </section>
       {!focusMode ? <aside className="study-context-strip study-footer">
         {showStandaloneLink ? <div className="study-standalone"><Link href="/registro?novo=1"><span aria-hidden>＋</span> Registrar estudo avulso (fora do ciclo)</Link></div> : null}
-        <section aria-label="Progresso de hoje" className="study-today"><div><p><b>Hoje: {summary.todayQuestions}/{summary.dailyGoal} q.</b></p><p>{Math.floor(summary.todayMinutes / 60)}h {summary.todayMinutes % 60}min acumuladas · {summary.streak} {summary.streak === 1 ? "dia seguido" : "dias seguidos"}</p></div><div className="study-day-progress" role="progressbar" aria-label="Progresso de questões hoje" aria-valuemin={0} aria-valuemax={100} aria-valuenow={goalProgress}><div style={{ width: goalProgress + "%" }} /></div></section>
+        <section aria-label="Progresso de hoje" className="study-today"><div><p><b>Hoje: {summary.todayQuestions}/{summary.dailyGoal} q.</b></p><p>{Math.floor(summary.todayMinutes / 60)}h {summary.todayMinutes % 60}min acumuladas · {summary.streak} dias seguidos</p></div><div className="study-day-progress" role="progressbar" aria-label="Progresso de questões hoje" aria-valuemin={0} aria-valuemax={100} aria-valuenow={goalProgress}><div style={{ width: goalProgress + "%" }} /></div></section>
         {nextSuggestion ? <section aria-label="Próximo assunto" className="study-next"><span>A seguir:</span><div><b>{nextSuggestion.discipline}</b><span>{nextSuggestion.subject}</span>{nextSuggestion.position ? <small>#{nextSuggestion.position}</small> : null}</div></section> : null}
         <section aria-label="Contexto do assunto" className="sr-only"><p>Média {current.average.toFixed(0)}% · Peso {current.weight} · Posição #{current.position ?? "avulsa"} · Último estudo {relativeDate(current.last)}</p></section>
       </aside> : null}
@@ -427,8 +437,18 @@ export function ActiveStudyPanel({
       </div></div>
 
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
+        <div className="sm:col-span-2">
+          <label htmlFor="finish-study-day" className="text-sm font-bold">Data do estudo</label>
+          <div className="mt-1.5 flex flex-wrap items-center gap-2">
+            <input id="finish-study-day" type="date" required max={today} value={studyDay ?? ""} onChange={(event) => setStudyDay(event.target.value)} className="h-12 min-w-0 flex-1 rounded-xl border border-slate-300 bg-surface px-3 text-sm font-semibold dark:border-white/10 dark:bg-elevated" />
+            {[[today, "Hoje"], [yesterday, "Ontem"]].map(([day, label]) => (
+              <button key={label} type="button" aria-pressed={studyDay === day} onClick={() => setStudyDay(day)} className="min-h-11 rounded-xl border px-3 text-sm font-semibold aria-pressed:border-primary aria-pressed:bg-primary/10 aria-pressed:text-primary">{label}</button>
+            ))}
+          </div>
+          {!validStudyDay && <p role="alert" className="mt-1 text-xs text-rose-600 dark:text-rose-300">Escolha hoje ou uma data anterior.</p>}
+        </div>
         <label className="text-sm font-bold sm:col-span-2">{timeLabel}<span className="relative mt-1.5 block"><Clock3 aria-hidden size={16} className="absolute left-3 top-4 text-textSecondary" /><input aria-label={`${timeLabel.replace(" (min)", "")} em minutos`} inputMode="numeric" type="number" min={1} step={1} value={studyMinutes} onChange={(event) => setStudyMinutes(Math.max(0, Number(event.target.value) || 0))} className="h-12 w-full rounded-xl border border-slate-300 bg-surface pl-10 pr-3 text-lg font-semibold dark:border-white/10 dark:bg-elevated" /></span><span className="mt-1 block text-xs font-normal text-textSecondary">{seconds > 0 ? `Cronômetro: ${duration(seconds)}. Você pode corrigir o valor acima.` : `Informe o tempo real dedicado a ${activityLabel.toLocaleLowerCase("pt-BR")}.`}</span></label>
-        {isQuestions ? <><label className="text-sm font-bold text-emerald-700 dark:text-emerald-300">Acertos<input aria-label="Acertos" inputMode="numeric" type="number" min={0} value={correct} onChange={(event) => setCorrect(Math.max(0, Number(event.target.value) || 0))} className="mt-1.5 h-12 w-full rounded-xl border border-slate-300 bg-surface px-3 text-lg font-semibold dark:border-white/10 dark:bg-elevated" /></label><label className="text-sm font-bold text-rose-700 dark:text-rose-300">Erros<input aria-label="Erros" inputMode="numeric" type="number" min={0} value={wrong} onChange={(event) => setWrong(Math.max(0, Number(event.target.value) || 0))} className="mt-1.5 h-12 w-full rounded-xl border border-slate-300 bg-surface px-3 text-lg font-semibold dark:border-white/10 dark:bg-elevated" /></label></> : <div className="sm:col-span-2 rounded-xl bg-primary/5 p-4 text-sm font-semibold text-textSecondary dark:text-textSecondary">{activityLabel} contará como uma sessão, somará o tempo informado e poderá concluir esta posição do ciclo.</div>}
+        {isQuestions ? <><label className="text-sm font-bold text-[var(--right)]">Certo<input aria-label="Certo" inputMode="numeric" type="number" min={0} value={correct} onChange={(event) => setCorrect(Math.max(0, Number(event.target.value) || 0))} className="mt-1.5 h-12 w-full rounded-xl border border-slate-300 bg-surface px-3 text-lg font-semibold dark:border-white/10 dark:bg-elevated" /></label><label className="text-sm font-bold text-[var(--wrong)]">Errado<input aria-label="Errado" inputMode="numeric" type="number" min={0} value={wrong} onChange={(event) => setWrong(Math.max(0, Number(event.target.value) || 0))} className="mt-1.5 h-12 w-full rounded-xl border border-slate-300 bg-surface px-3 text-lg font-semibold dark:border-white/10 dark:bg-elevated" /></label></> : <div className="sm:col-span-2 rounded-xl bg-primary/5 p-4 text-sm font-semibold text-textSecondary dark:text-textSecondary">{activityLabel} contará como uma sessão, somará o tempo informado e poderá concluir esta posição do ciclo.</div>}
       </div>
 
       {isQuestions ? <div className="mt-4 rounded-xl bg-slate-100 p-4 text-sm dark:bg-elevated"><div className="flex justify-between"><span>Total de questões</span><b>{questions}</b></div><div className="mt-2 flex justify-between"><span>Percentual de acertos</span><b>{questions ? `${percentage.toFixed(0)}%` : "—"}</b></div></div> : null}
@@ -439,7 +459,7 @@ export function ActiveStudyPanel({
       <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 p-4 dark:border-white/10"><input type="checkbox" checked={advanceCycle} onChange={(event) => setAdvanceCycle(event.target.checked)} className="mt-1 h-4 w-4 accent-primary" /><span><span className="block text-sm font-semibold">Avançar para a próxima posição</span><span className="mt-0.5 block text-xs text-textSecondary">Desmarque se ainda vai continuar neste mesmo assunto.</span></span></label>
       <label className="mt-4 block text-sm font-bold">Observação <span className="font-normal text-textSecondary">(opcional)</span><textarea aria-label="Observação" value={notes} onChange={(event) => setNotes(event.target.value)} rows={3} className="mt-1.5 w-full rounded-xl border border-slate-300 bg-surface p-3 dark:border-white/10 dark:bg-elevated" placeholder="O que revisar ou lembrar na próxima sessão?" /></label>
       </div><footer className="shrink-0 border-t bg-surface px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-      <button disabled={busy || !validMinutes || !validResults} onClick={() => act({ command: "finish", id: active.id, version: active.version, questions: isQuestions ? questions : 0, correct: isQuestions ? correct : 0, minutes: studyMinutes, activityType: studyActivity, advanceCycle, notes: `[${difficulty}] ${notes.trim()}`.trim() })} className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 font-semibold text-white disabled:opacity-50"><Square size={17} /> {advanceCycle ? isQuestions ? "Salvar e concluir" : `Salvar ${activityLabel.toLocaleLowerCase("pt-BR")} e avançar` : "Salvar e continuar no assunto"}</button></footer>
+      <button disabled={busy || !validMinutes || !validResults || !validStudyDay} onClick={() => act({ command: "finish", studyDay, id: active.id, version: active.version, questions: isQuestions ? questions : 0, correct: isQuestions ? correct : 0, minutes: studyMinutes, activityType: studyActivity, advanceCycle, notes: `[${difficulty}] ${notes.trim()}`.trim() })} className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 font-semibold text-white disabled:opacity-50"><Square size={17} /> {advanceCycle ? isQuestions ? "Salvar e concluir" : `Salvar ${activityLabel.toLocaleLowerCase("pt-BR")} e avançar` : "Salvar e continuar no assunto"}</button></footer>
     </section></div> : null}
 
     {completion ? <div role="presentation" className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/50 p-5"><section ref={completionRef} role="dialog" aria-modal="true" aria-labelledby="completion-title" className="w-full max-w-sm rounded-3xl bg-surface p-7 text-center shadow-2xl dark:bg-panelDark"><span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-primary/10 text-primary"><Check size={28} /></span><h3 id="completion-title" className="mt-4 text-2xl font-semibold">Registro concluído</h3><p className="mt-1 text-sm font-bold text-primary">{STUDY_ACTIVITY_LABELS[completion.activityType]}</p><p className="mt-2 text-sm text-textSecondary">{completion.percentage < 0 ? completion.advanced ? "O tempo informado foi somado e o ciclo avançou para a próxima posição." : "O tempo informado foi somado e este assunto continuará como a próxima atividade." : `Aproveitamento de ${completion.percentage.toFixed(0)}%. ${completion.advanced ? "O ciclo avançou." : "Você continuará neste assunto."}`}</p><button onClick={() => setCompletion(null)} className="mt-6 min-h-11 w-full rounded-xl bg-primary px-5 font-semibold text-white">Continuar</button></section></div> : null}

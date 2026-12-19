@@ -133,15 +133,15 @@ test.describe("validação integrada em banco isolado", () => {
   test("sincronização estrutural aceita dono e rejeita outra conta", async ({ page, browser }) => {
     await login(page, "a");
     const operation = (id: string, subjectId: string, disciplineId: string) => ({ id, entity: "subject", action: "update", payload: { id: subjectId, disciplineId, name: "Assunto homônimo editado", weight: 4, active: true, orderIndex: 1 }, createdAt: new Date().toISOString() });
-    const own = await page.request.post("/api/offline/sync", { data: { operations: [operation("own-update", fixture.subjecta, fixture.disciplinea)] } });
+    const own = await page.request.post("/api/offline/sync", { data: { userId: fixture.usera, operations: [operation("own-update", fixture.subjecta, fixture.disciplinea)] } });
     expect((await own.json()).results[0].status).toBe("completed");
-    const mixed = await page.request.post("/api/offline/sync", { data: { operations: [operation("batch-own", fixture.subjecta, fixture.disciplinea), operation("batch-foreign", fixture.subjectb, fixture.disciplineb)] } });
+    const mixed = await page.request.post("/api/offline/sync", { data: { userId: fixture.usera, operations: [operation("batch-own", fixture.subjecta, fixture.disciplinea), operation("batch-foreign", fixture.subjectb, fixture.disciplineb)] } });
     expect((await mixed.json()).results.map((result: { status: string }) => result.status)).toEqual(["completed", "rejected"]);
     const contextB = await browser.newContext();
     try {
       const pageB = await contextB.newPage();
       await login(pageB, "b");
-      const foreign = await pageB.request.post("/api/offline/sync", { data: { operations: [operation("foreign-update", fixture.subjecta, fixture.disciplineb)] } });
+      const foreign = await pageB.request.post("/api/offline/sync", { data: { userId: fixture.userb, operations: [operation("foreign-update", fixture.subjecta, fixture.disciplineb)] } });
       expect((await foreign.json()).results[0].status).toBe("rejected");
       expect((await prisma.subject.findUniqueOrThrow({ where: { id: fixture.subjecta } })).name).toBe("Assunto homônimo editado");
     } finally { await contextB.close(); }

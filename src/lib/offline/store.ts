@@ -1,5 +1,6 @@
 "use client";
 
+import { editedStudyDate } from "@/lib/study-date";
 import { GENERAL_STUDY_SUBJECT_NAME, generalStudySubjectId, initialCycleEntryId } from "@/lib/study-defaults";
 import type {
   OfflineAccessSession,
@@ -67,6 +68,20 @@ function sortSessions(sessions: OfflineStudySession[]) {
 
 function sortCycleEntries(cycleEntries: OfflineCycleEntry[]) {
   return [...cycleEntries].sort((a, b) => a.orderIndex - b.orderIndex);
+}
+
+function restoreSessionGuides(snapshot: OfflineSnapshot) {
+  // Older caches predate guideId. Infer ownership before the active guide changes.
+  if (!snapshot.sessions.some((item) => item.guideId === undefined)) return snapshot;
+  const entries = new Map(snapshot.cycleEntries.map((item) => [item.id, item.guideId]));
+  const subjects = new Map(snapshot.subjects.map((item) => [item.id, item.guideId]));
+  for (const session of snapshot.sessions) {
+    if (session.guideId === undefined) {
+      session.guideId = entries.get(session.cycleEntryId ?? "") ?? subjects.get(session.subjectId ?? "") ??
+        (snapshot.guides.length > 1 ? null : snapshot.activeGuideId);
+    }
+  }
+  return snapshot;
 }
 
 function setSnapshot(snapshot: OfflineSnapshot) {
@@ -163,7 +178,14 @@ export function subscribeOfflineStore(listener: () => void) {
   }
 
   window.addEventListener(CHANGE_EVENT, listener);
-  return () => window.removeEventListener(CHANGE_EVENT, listener);
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === ACCESS_KEY || event.key === null) listener();
+  };
+  window.addEventListener("storage", onStorage);
+  return () => {
+    window.removeEventListener(CHANGE_EVENT, listener);
+    window.removeEventListener("storage", onStorage);
+  };
 }
 
 export function getOfflineSnapshotForEmail(email: string) {
@@ -189,7 +211,7 @@ export function getOfflineSnapshotForEmail(email: string) {
     if (!raw) return fallbackSnapshot();
     const parsed = JSON.parse(raw) as Partial<OfflineSnapshot>;
     if (normalizedEmail(parsed.user?.email) !== accountEmail || parsed.user?.id !== userId) return fallbackSnapshot();
-    return {
+    return restoreSessionGuides({
       ...fallbackSnapshot(),
       ...parsed,
       guides: Array.isArray(parsed.guides) ? parsed.guides.map((guide) => ({ ...guide, description: guide.description ?? null })) : [],
@@ -198,7 +220,7 @@ export function getOfflineSnapshotForEmail(email: string) {
       cycleEntries: Array.isArray(parsed.cycleEntries) ? sortCycleEntries(parsed.cycleEntries) : [],
       sessions: Array.isArray(parsed.sessions) ? sortSessions(parsed.sessions) : [],
       pendingOperations: Array.isArray(parsed.pendingOperations) ? parsed.pendingOperations : [],
-    };
+    });
   } catch {
     return fallbackSnapshot();
   }
@@ -248,17 +270,17 @@ export function mergeServerSnapshot(serverSnapshot: OfflineSnapshot) {
   }
   const local = getOfflineSnapshot();
   const sameUser = local.user?.id === serverSnapshot.user?.id;
-  const pendingByServerId = new Map(
-    (sameUser ? local.sessions : [])
-      .filter((session) => session.serverId && session.syncStatus !== "synced")
-      .map((session) => [session.serverId as string, session]),
-  );
-  const pendingLocalOnly = (sameUser ? local.sessions : []).filter((session) => !session.serverId && session.syncStatus !== "synced");
-
-  const mergedSessions = serverSnapshot.sessions.map((session) => {
-    const localPending = pendingByServerId.get(session.serverId ?? "");
-    return localPending ?? session;
-  });
+  // Bootstrap covers only one guide. Absence from it never confirms a local write.
+  const pending = (sameUser ? local.sessions : []).filter((session) => session.syncStatus !== "synced");
+  const pendingIds = new Set(pending.map((session) => session.serverId).filter(Boolean));
+  const confirmed = new Set<string>();
+  for (const row of serverSnapshot.sessions) {
+    if (row.serverId && pendingIds.has(row.serverId)) confirmed.add(row.serverId);
+  }
+  for (const item of pending) {
+    if (item.serverId && confirmed.has(item.serverId)) item.guideId = serverSnapshot.activeGuideId;
+  }
+  const mergedSessions = serverSnapshot.sessions.filter((session) => !session.serverId || !pendingIds.has(session.serverId));
 
   replaceSnapshot({
     ...serverSnapshot,
@@ -270,7 +292,7 @@ export function mergeServerSnapshot(serverSnapshot: OfflineSnapshot) {
     subjects: sameUser && local.pendingOperations.length > 0 ? local.subjects : serverSnapshot.subjects,
     cycleEntries: sameUser && local.pendingOperations.length > 0 ? local.cycleEntries : serverSnapshot.cycleEntries,
     pendingOperations: sameUser ? local.pendingOperations : [],
-    sessions: sameUser ? sortSessions([...mergedSessions, ...pendingLocalOnly]) : serverSnapshot.sessions,
+    sessions: [...mergedSessions, ...pending],
   });
 }
 
@@ -286,11 +308,13 @@ export function createOfflineSession(input: {
 }) {
   const snapshot = getOfflineSnapshot();
   const now = new Date().toISOString();
+  const entry = snapshot.cycleEntries.find((item) => item.id === input.cycleEntryId);
   const session: OfflineStudySession = {
     id: crypto.randomUUID(),
     serverId: null,
+    guideId: entry?.guideId ?? snapshot.activeGuideId,
     cycleEntryId: input.cycleEntryId,
-    subjectId: snapshot.cycleEntries.find((entry) => entry.id === input.cycleEntryId)?.subjectId ?? null,
+    subjectId: entry?.subjectId ?? null,
     date: new Date(`${input.date}T12:00:00-03:00`).toISOString(),
     questions: input.questions,
     correct: input.correct,
@@ -337,7 +361,7 @@ export function updateOfflineSession(
       cycleEntryId: input.cycleEntryId,
       subjectId: input.subjectId !== undefined ? input.subjectId : session.subjectId,
       scope: input.scope ?? session.scope,
-      date: new Date(`${input.date}T12:00:00-03:00`).toISOString(),
+      date: editedStudyDate(new Date(session.date), input.date).toISOString(),
       questions: input.questions,
       correct: input.correct,
       wrong: input.wrong,
@@ -371,6 +395,7 @@ export function deleteOfflineSession(sessionId: string) {
           ? {
               ...session,
               syncStatus: "pending_delete",
+              deleteNeedsReview: false,
               syncError: null,
               updatedAt,
             }
@@ -418,6 +443,7 @@ export function hydrateOfflineSessionsFromServer(input: {
     cycleEntries: input.cycleEntries,
     sessions: input.sessions.map((session) => ({
       ...session,
+      guideId: input.activeGuideId,
       serverId: session.id,
       syncStatus: "synced",
       syncError: null,
@@ -430,6 +456,9 @@ export function hydrateOfflineSessionsFromServer(input: {
 }
 
 export function markSessionSynced(localId: string, serverId: string, sentSession: OfflineStudySession) {
+  if (typeof serverId !== "string" || !serverId || (sentSession.serverId && sentSession.serverId !== serverId)) {
+    throw new Error("O servidor não confirmou o identificador do registro enviado.");
+  }
   const snapshot = getOfflineSnapshot();
   const current = snapshot.sessions.find((session) => session.id === localId);
   if (!current) return;
@@ -456,26 +485,28 @@ export function markSessionSynced(localId: string, serverId: string, sentSession
   return syncStatus;
 }
 
-export function removeOfflineSession(localId: string) {
+export function removeOfflineSession(sent: OfflineStudySession) {
   const snapshot = getOfflineSnapshot();
   replaceSnapshot({
     ...snapshot,
     lastSyncedAt: new Date().toISOString(),
-    sessions: snapshot.sessions.filter((session) => session.id !== localId),
+    sessions: snapshot.sessions.filter((session) =>
+      session.id !== sent.id || session.serverId !== sent.serverId || session.syncStatus !== "pending_delete"),
   });
 }
 
-export function markSessionError(localId: string, message: string) {
+export function markSessionError(sent: OfflineStudySession, message: string, deleteNeedsReview = false) {
   const snapshot = getOfflineSnapshot();
   replaceSnapshot({
     ...snapshot,
     sessions: sortSessions(
       snapshot.sessions.map((session) =>
-        session.id === localId
+        session.id === sent.id && session.syncStatus === sent.syncStatus && session.updatedAt === sent.updatedAt
           ? {
               ...session,
-              syncStatus: "error",
+              // Keep the requested method, including DELETE, across transport failures.
               syncError: message,
+              deleteNeedsReview,
             }
           : session,
       ),

@@ -1,197 +1,154 @@
-import shell from "@/components/official-shell.module.css";
-import visual from "@/components/resource-screens.module.css";
-import { CalendarDays, Download, TrendingDown, TrendingUp } from "lucide-react";
+import Link from "next/link";
+import { Download } from "lucide-react";
 import { requireUser } from "@/lib/auth";
-import { getDashboardData } from "@/lib/analytics";
+import { prisma } from "@/lib/prisma";
 import { requireActiveStudyGuide } from "@/lib/study-guide";
+import { getStudyGuideSettings } from "@/lib/study-guide-settings";
+import { currentStudyStreak } from "@/lib/study-insights";
+import { dayKeyInTimeZone, shiftDayKey } from "@/lib/daily-goals";
+import { compare, hours, monday, numeric, percent, shortDate, sum, type Score } from "../semana/metrics";
+import s from "../semana/insights.module.css";
+import { Trend } from "./trend";
 
-function dayKeyInSaoPaulo(date: Date) {
-  return new Intl.DateTimeFormat("sv-SE", {
-    timeZone: "America/Sao_Paulo",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date);
+const subjectFields = { id: true, name: true, weight: true, discipline: { select: { name: true } } };
+type Subject = Score & { id: string; name: string; discipline: string; weight: number };
+
+function meter(row: Score, target: number, color = "var(--brand)") {
+  return <div className={s.track}>
+    <span style={{ width: !row.questions ? 0 : row.correct / row.questions * 100 + "%", background: color }}/>
+    <i title={"Meta de " + target + "%"} style={{ left: target + "%" }}/>
+  </div>;
 }
 
-function trendIcon(value: number) {
-  if (value >= 80) return <TrendingUp size={16} className="text-emerald-500" />;
-  if (value >= 65) return <span className="text-textSecondary">→</span>;
-  return <TrendingDown size={16} className="text-rose-500" />;
-}
-
-function barColor(value: number) {
-  if (value >= 85) return "bg-emerald-500";
-  if (value >= 70) return "bg-primary";
-  if (value >= 55) return "bg-amber-500";
-  return "bg-rose-500";
-}
-
-export default async function EstatisticasPage() {
+export default async function EstatisticasPage({ searchParams }: { searchParams: Promise<{ filtro?: string }> }) {
   const user = await requireUser();
   const guide = await requireActiveStudyGuide(user.id);
-  const dashboard = await getDashboardData(user.id, guide.id);
-
-  const topSubjects = dashboard.subjectStats.slice(0, 5);
-  const byDayMap = new Map(dashboard.byDay.map((day) => [day.date, day]));
-  const week = Array.from({ length: 7 }).map((_, idx) => {
-    const date = new Date();
-    date.setDate(date.getDate() - (6 - idx));
-    const key = dayKeyInSaoPaulo(date);
-    const day = byDayMap.get(key);
-
-    return {
-      date: key,
-      questions: day?.questions ?? 0,
-    };
-  });
-  const maxWeek = Math.max(1, ...week.map((day) => day.questions));
-  const avgQuestionsPerDay = week.reduce((sum, day) => sum + day.questions, 0) / week.length;
+  const { filtro } = await searchParams;
+  const filter = ["ciclo", "avulsas", "revisoes"].includes(filtro ?? "") ? filtro : "";
+  const [sessions, settings, schedule] = await Promise.all([
+    prisma.studySession.findMany({
+      where: {
+        userId: user.id, studyGuideId: guide.id,
+        ...(filter === "ciclo" ? { scope: "CYCLE" as const } : filter === "avulsas" ? { scope: "SUBJECT" as const } : {}),
+        ...(filter === "revisoes" ? { activityType: "REVIEW" as const } : {}),
+      },
+      select: {
+        date: true, questions: true, correct: true, estimatedMinutes: true,
+        subject: { select: subjectFields }, cycleEntry: { select: { subject: { select: subjectFields } } },
+      },
+    }),
+    getStudyGuideSettings(user.id, guide.id),
+    prisma.dailyGoalSettings.findFirst({ where: { userId: user.id, studyGuideId: guide.id }, select: { timeZone: true } }),
+  ]);
+  const timeZone = schedule?.timeZone ?? "America/Sao_Paulo";
+  const today = dayKeyInTimeZone(new Date(), timeZone);
+  const target = settings.targetPercentage;
+  const byDay = new Map<string, Score>();
+  const byDiscipline = new Map<string, Score>();
+  const bySubject = new Map<string, Subject>();
+  const zero = sum([]);
+  for (const session of sessions) {
+    const date = dayKeyInTimeZone(session.date, timeZone);
+    byDay.set(date, sum([byDay.get(date) ?? zero, session]));
+    const subject = session.subject ?? session.cycleEntry?.subject;
+    if (!subject) continue;
+    const discipline = subject.discipline.name;
+    byDiscipline.set(discipline, sum([byDiscipline.get(discipline) ?? zero, session]));
+    const totals = sum([bySubject.get(subject.id) ?? zero, session]);
+    bySubject.set(subject.id, { ...totals, id: subject.id, name: subject.name, discipline, weight: subject.weight });
+  }
+  const total = sum(sessions);
+  const subjects = [...bySubject.values()].map(row => ({
+    ...row, gap: row.questions ? target - 100 * row.correct / row.questions : 0,
+  })).sort((a,b) => b.gap * b.weight - a.gap * a.weight || b.questions - a.questions);
+  const weak = subjects.filter(row => row.questions >= 8 && row.gap > 0).slice(0, 4);
   const calendar = Array.from({ length: 28 }, (_, index) => {
-    const date = new Date(); date.setDate(date.getDate() - (27 - index)); const key = dayKeyInSaoPaulo(date); const value = byDayMap.get(key)?.questions ?? 0;
-    return { key, value, label: date.getDate() };
+    const date = shiftDayKey(today, index - 27);
+    return { date, ...(byDay.get(date) ?? zero) };
   });
-
-  return (
-    <div className={`${shell.screen} ${visual.page} ${visual.statistics} space-y-5`}>
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-semibold tracking-tight text-slate-900 dark:text-white">Desempenho Geral</h1>
-          <p className="mt-1 text-sm text-textSecondary dark:text-textSecondary">
-            Resultados acumulados do guia, com atividade semanal e consistência nos últimos 28 dias.
-          </p>
+  const week = calendar.slice(-7);
+  const peak = Math.max(1, ...week.map(row => row.questions));
+  const start = monday(today);
+  const current = sum(week.filter(row => row.date >= start));
+  const previous = sum(calendar.filter(row => row.date >= shiftDayKey(start, -7) && row.date <= shiftDayKey(today, -7)));
+  const streak = currentStudyStreak([...byDay.keys()], today);
+  return <div className={s.screen}>
+    <header className={s.row}>
+      <h1>Desempenho</h1>
+      <nav className={s.tabs} aria-label="Filtrar sessões">
+        {[["", "Todas"], ["ciclo", "Ciclo"], ["avulsas", "Avulsas"], ["revisoes", "Revisões"]].map(([key, label]) =>
+          <Link key={key} aria-current={filter === key ? "page" : undefined} href={key ? "/estatisticas?filtro=" + key : "/estatisticas"}>{label}</Link>)}
+      </nav>
+    </header>
+    <section className={s.paper}>
+      <dl className={s.metrics}>
+        <div><dt>Questões hoje</dt><dd>{byDay.get(today)?.questions ?? 0}</dd><small>Meta diária de {settings.dailyQuestionsGoal}</small></div>
+        <div><dt>Média diária</dt><dd>{numeric(sum(week).questions / 7)}</dd><small>Últimos 7 dias</small></div>
+        <div><dt>Aproveitamento</dt><dd>{percent(total.correct, total.questions)}</dd><small>{numeric(total.correct)} de {numeric(total.questions)} certas</small></div>
+        <div><dt>Tempo total</dt><dd>{hours(total.estimatedMinutes)}</dd><small>{sessions.length} sessões</small></div>
+      </dl>
+    </section>
+    <section className={s.paper}>
+      <div className={s.row}><h2>Evolução dos acertos</h2><span className={s.badge}>{compare(current, previous)}</span></div>
+      <div className={s.pair}>
+        <div className={s.stack}>
+          {[current, previous].map((row, i) => <div key={i}>
+            <div className={s.row}>
+              <b>{i ? "Semana anterior" : "Esta semana"}</b><small>{row.correct} de {row.questions}</small>
+              <strong>{percent(row.correct, row.questions)}</strong>
+            </div>
+            {meter(row, target, i ? "var(--minor)" : "var(--brand)")}
+          </div>)}
+          <small>Períodos equivalentes · {shortDate(start)} a {shortDate(today)} e {shortDate(shiftDayKey(start,-7))} a {shortDate(shiftDayKey(today,-7))} · Meta de {target}%</small>
         </div>
-        <div className="flex items-center gap-3">
-          <div className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-surface px-4 py-2 text-sm font-semibold text-slate-700 dark:border-white/10 dark:bg-panelDark dark:text-slate-200">
-            <CalendarDays size={16} className="text-textSecondary" /> {guide.name}
-          </div>
-          <a href="/api/export/csv" className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-bold text-white shadow-soft">
-            <Download size={16} /> Exportar Dados
-          </a>
-        </div>
-      </header>
-
-      <section className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <article className="rounded-xl border border-slate-200 bg-surface p-5 shadow-sm dark:border-white/5 dark:bg-panelDark">
-          <p className="text-sm font-medium text-textSecondary">Tempo Total</p>
-          <p className="mt-2 text-3xl font-semibold text-slate-900 dark:text-white">
-            {(dashboard.totals.totalEstimatedMinutes / 60).toFixed(1)}h
-          </p>
-          <span className="mt-3 inline-flex rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-600">
-            Tempo registrado
-          </span>
-        </article>
-        <article className="rounded-xl border border-slate-200 bg-surface p-5 shadow-sm dark:border-white/5 dark:bg-panelDark">
-          <p className="text-sm font-medium text-textSecondary">Precisão média</p>
-          <p className="mt-2 text-3xl font-semibold text-slate-900 dark:text-white">
-            {dashboard.totals.overallPercentage.toFixed(1)}%
-          </p>
-          <span className="mt-3 inline-flex rounded-full bg-rose-100 px-2 py-0.5 text-xs font-bold text-rose-600">
-            Acertos / questões
-          </span>
-        </article>
-        <article className="rounded-xl border border-slate-200 bg-surface p-5 shadow-sm dark:border-white/5 dark:bg-panelDark">
-          <p className="text-sm font-medium text-textSecondary">Questões totais</p>
-          <p className="mt-2 text-3xl font-semibold text-slate-900 dark:text-white">{dashboard.totals.totalQuestions}</p>
-          <span className="mt-3 inline-flex rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-600">
-            Questões registradas
-          </span>
-        </article>
-        <article className="rounded-xl border border-slate-200 bg-surface p-5 shadow-sm dark:border-white/5 dark:bg-panelDark">
-          <p className="text-sm font-medium text-textSecondary">Meta de acerto</p>
-          <p className="mt-2 text-3xl font-semibold text-slate-900 dark:text-white">
-            {dashboard.totals.targetPercentage.toFixed(0)}%
-          </p>
-          <span className="mt-3 inline-flex rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-600">
-            Meta configurada
-          </span>
-        </article>
+        <Trend days={calendar.slice(-14)}/>
+      </div>
+    </section>
+    <div className={s.pair}>
+      <section className={s.paper}>
+        <h2>Acertos por matéria</h2>
+        {[...byDiscipline].sort((a,b) => b[1].questions - a[1].questions).map(([name, row], i) =>
+          <div className={s.stat} key={name}>
+            <div><b>{name}</b><small>{row.correct} de {row.questions} certas</small></div>
+            {meter(row, target, "var(--g" + i % 5 + ")")}<strong>{percent(row.correct, row.questions)}</strong>
+          </div>)}
+        <small>{byDiscipline.size ? "Meta de " + target + "% · Sessões vinculadas a matérias" : "Nenhuma sessão vinculada a uma matéria."}</small>
       </section>
-
-      <section className="rounded-xl border border-slate-200 bg-surface p-5 shadow-sm dark:border-white/5 dark:bg-panelDark">
-        <div className="mb-4 flex items-center justify-between"><div><h3 className="text-xl font-semibold text-slate-900 dark:text-white">Consistência</h3><p className="text-sm text-textSecondary">Últimos 28 dias de estudo</p></div><span className="text-sm font-bold text-primary">Sequência: {dashboard.totals.streakDays} dias</span></div>
-        <div className="stats-calendar">{calendar.map((day) => <div key={day.key} title={`${day.key}: ${day.value} questões`} className={`aspect-square rounded-lg p-1 text-center text-[10px] font-bold ${day.value === 0 ? "bg-slate-100 text-textSecondary dark:bg-elevated" : day.value < 20 ? "bg-primary/25 text-primary" : "bg-primary text-white"}`}><span>{day.label}</span><span className="block text-[9px]">{day.value || "–"}</span></div>)}</div>
-      </section>
-
-      <section className="grid grid-cols-1 gap-6 xl:grid-cols-10">
-        <article className="rounded-xl border border-slate-200 bg-surface p-5 shadow-sm dark:border-white/5 dark:bg-panelDark xl:col-span-7">
-          <div className="mb-5 flex items-center justify-between">
-            <h3 className="text-xl font-semibold text-slate-900 dark:text-white">Atividade Semanal</h3>
-            <span className="text-sm font-semibold text-textSecondary">Média: {avgQuestionsPerDay.toFixed(1)} questões/dia</span>
+      <section className={s.paper}>
+        <div className={s.row}><h2>Prioridade de revisão</h2><Link href="/revisao">Revisões →</Link></div>
+        <small>Peso do assunto × distância da meta de {target}% · Mínimo de 8 questões</small>
+        {weak.map(row => <div key={row.id} className={s.item}>
+          <div>
+            <Link href={"/cadernos?assunto=" + row.id}>{row.name}</Link>
+            <small>{row.discipline} · Peso {row.weight} · {numeric(row.gap)} p.p. abaixo da meta</small>
+            <small>{row.correct} de {row.questions} certas · <Link href={"/erros?assunto=" + row.id}>Meus erros</Link></small>
           </div>
-          <div className="flex h-56 items-end justify-between gap-3 px-1">
-            {week.map((day) => (
-              <div key={day.date} className="flex h-full flex-1 flex-col items-center gap-2">
-                <div className="flex w-full flex-1 items-end">
-                  <div
-                    className="w-full rounded-t-lg bg-primary/25"
-                    title={`${day.questions} questões`}
-                    style={{ height: `${(day.questions / maxWeek) * 100}%` }}
-                  />
-                </div>
-                <span className="text-xs font-medium text-textSecondary">{day.date.slice(8, 10)}</span>
-              </div>
-            ))}
-          </div>
-        </article>
-
-        <article className="rounded-xl border border-slate-200 bg-surface p-5 shadow-sm dark:border-white/5 dark:bg-panelDark xl:col-span-3">
-          <h3 className="mb-5 text-xl font-semibold text-slate-900 dark:text-white">Precisão por matéria</h3>
-          <div className="space-y-4">
-            {dashboard.disciplineStats.slice(0, 5).map((item) => (
-              <div key={item.discipline}>
-                <div className="mb-2 flex justify-between text-sm">
-                  <span className="font-medium text-slate-700 dark:text-textSecondary">{item.discipline}</span>
-                  <span className="font-bold text-slate-900 dark:text-white">{item.percentage.toFixed(0)}%</span>
-                </div>
-                <div className="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-700">
-                  <div className={`h-2 rounded-full ${barColor(item.percentage)}`} style={{ width: `${Math.min(100, item.percentage)}%` }} />
-                </div>
-              </div>
-            ))}
-          </div>
-        </article>
-      </section>
-
-      <section className="overflow-hidden rounded-xl border border-slate-200 bg-surface shadow-sm dark:border-white/5 dark:bg-panelDark">
-        <div className="border-b border-slate-200 p-5 dark:border-white/5">
-          <h3 className="text-xl font-semibold text-slate-900 dark:text-white">Estatísticas detalhadas</h3>
-        </div>
-        <div className="divide-y divide-slate-200 dark:divide-slate-800 md:hidden">
-          {topSubjects.map((item) => <article key={`${item.discipline}-${item.subject}`} className="p-4">
-            <p className="font-semibold text-slate-900 dark:text-white">{item.discipline}</p>
-            <p className="text-sm text-textSecondary">{item.subject}</p>
-            <dl className="mt-3 grid grid-cols-3 gap-2 text-sm"><div><dt className="text-xs text-textSecondary">Tempo</dt><dd className="font-semibold">{(item.estimatedMinutes / 60).toFixed(1)}h</dd></div><div><dt className="text-xs text-textSecondary">Questões</dt><dd className="font-semibold">{item.questions}</dd></div><div><dt className="text-xs text-textSecondary">Precisão</dt><dd className="font-semibold">{item.percentage.toFixed(1)}%</dd></div></dl>
-          </article>)}
-        </div>
-        <div className="hidden overflow-x-auto md:block">
-          <table className="w-full min-w-[900px] text-left text-sm">
-            <thead className="bg-slate-50 text-xs uppercase tracking-wider text-textSecondary dark:bg-elevated/50">
-              <tr>
-                <th className="px-6 py-4 font-bold">Disciplina</th>
-                <th className="px-6 py-4 font-bold">Tempo Estudado</th>
-                <th className="px-6 py-4 font-bold">Questões</th>
-                <th className="px-6 py-4 font-bold">Precisão %</th>
-                <th className="px-6 py-4 font-bold">Faixa de precisão</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-              {topSubjects.map((item) => (
-                <tr key={`${item.discipline}-${item.subject}`} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                  <td className="px-6 py-4 font-semibold text-slate-900 dark:text-white">{item.discipline}</td>
-                  <td className="px-6 py-4">{(item.estimatedMinutes / 60).toFixed(1)}h</td>
-                  <td className="px-6 py-4">{item.questions}</td>
-                  <td className="px-6 py-4 font-bold">{item.percentage.toFixed(1)}%</td>
-                  <td className="px-6 py-4">{trendIcon(item.percentage)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <div className="border-t border-slate-200 bg-slate-50/60 p-4 text-center text-sm font-bold text-primary dark:border-white/5 dark:bg-elevated/30">
-          <a href="/registros">Ver histórico completo →</a>
-        </div>
+          <strong>{percent(row.correct, row.questions)}</strong>
+        </div>)}
+        {!weak.length && <p>Nenhum caderno com 8 ou mais questões abaixo da meta.</p>}
       </section>
     </div>
-  );
+    <section className={s.paper}>
+      <div className={s.row}><h2>Consistência · 28 dias</h2><span className={s.badge}>Sequência de {streak} {streak === 1 ? "dia" : "dias"}</span></div>
+      <div className={s.calendar}>
+        {calendar.map(row => <div key={row.date} data-active={byDay.has(row.date)} title={shortDate(row.date) + " · " + row.questions + " questões · " + hours(row.estimatedMinutes)}>
+          {row.date.slice(-2)}<b>{row.questions || "–"}</b>
+        </div>)}
+      </div>
+      <div className={s.row}><b>Atividade semanal</b><small>Questões nos últimos 7 dias</small></div>
+      <div className={s.activity}>{week.map(row => <div key={row.date}>
+        {row.questions}<span style={{ height: (row.questions / peak * 52 + 2) + "px" }}/>{shortDate(row.date)}
+      </div>)}</div>
+    </section>
+    <section className={s.paper}>
+      <div className={s.row}><h2>Estatísticas detalhadas</h2><Link href="/registros">Ver histórico completo →</Link></div>
+      {subjects.map(row => <div className={s.stat} key={row.id}>
+        <div><Link href={"/cadernos?assunto=" + row.id}>{row.name}</Link><small>{row.discipline} · {hours(row.estimatedMinutes)} · {row.questions} questões</small></div>
+        {meter(row, target)}<strong>{percent(row.correct, row.questions)}</strong>
+      </div>)}
+      {!subjects.length && <p>Nenhum assunto registrado.</p>}
+      <div className={s.row}><small>{guide.name} · Guia completo</small><a href="/api/export/csv"><Download size={16}/> Exportar Dados</a></div>
+    </section>
+    <div className={s.note}><span>Simulados têm resultados próprios.</span><Link href="/simulados">Ver simulados →</Link></div>
+  </div>;
 }

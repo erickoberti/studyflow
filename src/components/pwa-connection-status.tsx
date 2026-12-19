@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
 import { AlertTriangle, CheckCircle2, Cloud, Download, RefreshCw, Wifi, WifiOff, X } from "lucide-react";
@@ -20,7 +20,7 @@ export function PwaConnectionStatus() {
   const [open, setOpen] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
   const [statusHost, setStatusHost] = useState<HTMLElement | null>(null);
-  const reloading = useRef(false);
+  const [updateReady, setUpdateReady] = useState(false);
 
   const refreshOperations = useCallback(async () => {
     const snapshot = getOfflineSnapshot();
@@ -48,7 +48,12 @@ export function PwaConnectionStatus() {
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return;
     const update = () => navigator.serviceWorker.getRegistration().then((registration) => registration?.update()).catch(() => undefined);
-    const controllerChange = () => { if (!reloading.current) { reloading.current = true; window.location.reload(); } };
+    // A primeira instalação também dispara controllerchange. Nunca interrompa um formulário.
+    let controlled = Boolean(navigator.serviceWorker.controller);
+    const controllerChange = () => {
+      if (controlled && navigator.serviceWorker.controller) setUpdateReady(true);
+      controlled = Boolean(navigator.serviceWorker.controller);
+    };
     const register = () => navigator.serviceWorker.register("/sw.js").then((registration) => registration.update()).catch(() => undefined);
     const interval = window.setInterval(update, 60 * 60 * 1000); window.addEventListener("focus", update); window.addEventListener("online", update); navigator.serviceWorker.addEventListener("controllerchange", controllerChange);
     if (process.env.NODE_ENV === "production") register(); else update();
@@ -77,13 +82,19 @@ export function PwaConnectionStatus() {
   return <>
     {!healthy && bannerHost?.id === "connection-banner-slot" ? createPortal(<div role="status" aria-live="polite" className="flex items-center gap-3 border-b bg-surface px-4 py-3 md:px-8"><span className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-control", visual.style)}><StatusIcon size={17} className={runtime === "SYNCING" ? "animate-spin" : undefined} /></span><div className="min-w-0 flex-1"><p className="text-sm font-semibold">{!online ? "Modo offline" : runtime === "SYNCING" ? "Sincronização em andamento" : visual.label}</p><p className="mt-0.5 text-xs text-textSecondary">{!online ? "Consulte os dados e as pendências salvos neste dispositivo." : "Acompanhe o envio e os registros que precisam de atenção."}</p></div><button type="button" onClick={() => setOpen(true)} className="rounded-control bg-elevated px-3 text-xs font-medium text-primary">Ver status</button></div>, bannerHost) : null}
     {statusHost ? createPortal(
-      <button type="button" onClick={() => setOpen(true)} aria-label={`Estado da conexão: ${visual.label}`} title={healthy ? "Online · tudo sincronizado" : visual.label} className={cn("inline-flex min-h-12 w-12 items-center justify-center gap-2 rounded-control text-[10px] font-medium transition-colors hover:brightness-95 sm:min-h-11 sm:w-auto sm:px-3", visual.style)}>
-        <StatusIcon size={14} className={cn("shrink-0", healthy && "text-success", runtime === "SYNCING" && "animate-spin")} /><span className="hidden max-w-36 truncate sm:inline">{healthy ? "Sincronizado" : visual.label}</span>
+      <button type="button" onClick={() => setOpen(true)} aria-label={`Estado da conexão: ${healthy && updateReady ? "Nova versão disponível" : visual.label}`} title={healthy ? "Online · tudo sincronizado" : visual.label} className={cn("inline-flex min-h-12 w-12 items-center justify-center gap-2 rounded-control text-[10px] font-medium transition-colors hover:brightness-95 sm:min-h-11 sm:w-auto sm:px-3", visual.style)}>
+        <StatusIcon size={14} className={cn("shrink-0", healthy && "text-success", runtime === "SYNCING" && "animate-spin")} /><span className="hidden max-w-36 truncate sm:inline">{healthy ? (updateReady ? "Nova versão" : "Sincronizado") : visual.label}</span>
       </button>, statusHost) : null}
     {open ? <div className="fixed inset-0 z-[130] flex items-end justify-center bg-slate-950/45 p-0 sm:items-center sm:p-5" role="dialog" aria-modal="true" aria-label="Sincronização e conflitos">
       <section className="max-h-[85dvh] w-full overflow-y-auto rounded-t-card bg-surface p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-xl dark:bg-panelDark sm:max-w-lg sm:rounded-card sm:p-6">
         <header className="flex items-start justify-between gap-4"><div><p className="sf-eyebrow">Conexão e sincronização</p><h2 className="mt-1 text-2xl font-semibold">{healthy ? "Base atualizada" : !online ? "Modo offline" : visual.label}</h2><p className="mt-2 text-sm text-textSecondary">Os dados confirmados no servidor nunca são substituídos silenciosamente.</p></div><button type="button" onClick={() => setOpen(false)} className="grid min-h-11 min-w-11 place-items-center rounded-control bg-elevated" aria-label="Fechar"><X size={18} /></button></header>
         <div className="mt-5 grid grid-cols-3 gap-2 text-center"><Summary label="Pendentes" value={pending.length + legacyPending} /><Summary label="Erros" value={failures.length} /><Summary label="Conflitos" value={conflicts.length} /></div>
+        {updateReady ? <div role="status" className="mt-4 rounded-card border p-4 text-sm">
+          <p>Nova versão disponível. Salve os formulários abertos antes de recarregar.</p>
+          <button type="button" disabled={!healthy} className="sf-secondary mt-2" onClick={() => window.location.reload()}>
+            {healthy ? "Recarregar aplicativo" : "Aguarde a sincronização"}
+          </button>
+        </div> : null}
         {installPrompt ? <button type="button" onClick={install} className="mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 font-semibold text-white"><Download size={17} /> Instalar StudyFlow</button> : null}
         <div className="mt-5 space-y-3">{operations.filter((item) => ["CONFLICT", "FAILED", "PENDING", "SYNCING"].includes(item.status)).map((item) => <article key={item.operationId} className="rounded-2xl border p-4"><div className="flex items-center justify-between gap-3"><div><p className="text-sm font-semibold">{operationLabel(item.type)}</p><p className="mt-1 text-xs text-textSecondary">{new Date(item.createdAt).toLocaleString("pt-BR")} · tentativa {item.attempts}</p></div><StatePill status={item.status} /></div>{item.lastError ? <p className="mt-3 rounded-xl bg-rose-50 p-3 text-xs font-semibold text-rose-800 dark:bg-rose-500/10 dark:text-rose-200">{item.lastError}</p> : null}<div className="mt-3 flex flex-wrap gap-2">{item.status === "FAILED" ? <button type="button" onClick={() => retry(item.operationId)} className="rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-white">Tentar novamente</button> : null}{item.status === "CONFLICT" || (item.status === "PENDING" && item.lastError) ? <button type="button" onClick={() => dismiss(item.operationId)} className="rounded-lg border px-3 py-2 text-xs font-semibold text-textSecondary dark:text-slate-200">Manter servidor e arquivar local</button> : null}</div></article>)}
           {!pendingCount ? <div className="rounded-2xl bg-emerald-50 p-5 text-center text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-200"><CheckCircle2 className="mx-auto" /><p className="mt-2 font-semibold">Tudo sincronizado</p></div> : null}
