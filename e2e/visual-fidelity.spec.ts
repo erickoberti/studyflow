@@ -65,6 +65,6 @@ test("fidelidade: densidade, largura, superfícies e modal em três viewports", 
  await expect(close).toBeInViewport();await expect(save).toBeInViewport();
  await body.evaluate(el=>el.scrollTop=el.scrollHeight);await expect(close).toBeInViewport();await expect(save).toBeInViewport();await expect(dialog.getByRole("textbox",{name:"Observação",exact:true})).toBeInViewport();
  await page.addStyleTag({content:"nextjs-portal {display:none!important}"});await page.screenshot({path:"artifacts/fidelity/modal-mobile.png"});await close.click();
- page.once("dialog",d=>d.accept());await page.getByRole("button",{name:"Cancelar",exact:true}).click();
+ await expect(dialog).toBeHidden();
 });
 

@@ -91,13 +91,25 @@ test("tela Estudar apresenta assunto, modos e execução em desktop e mobile", a
   await expect(page.getByRole("button", { name: "Registrar conteúdo" })).toBeEnabled();
   await page.reload();
 
-  await page.getByRole("button", { name: "Registrar questões" }).click();
-  await expect(finishDialog.getByRole("button", { name: "Questões", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await finishDialog.getByRole("button", { name: "Fechar" }).click();
-  page.once("dialog", (dialog) => dialog.accept());
-  await page.getByRole("button", { name: "Cancelar" }).click();
-  await expect(page.getByRole("button", { name: "Registrar questões" })).toBeEnabled();
-  await page.reload();
+  for (const [path, label] of [["/registro", "Registrar questões"], ["/dashboard", "Iniciar agora"]]) {
+    await page.goto(path);
+    const requests: string[] = [];
+    page.on("request", request => {
+      if (request.method() === "POST" && request.url().endsWith("/api/active-study-session")) requests.push(request.url());
+    });
+    await page.getByRole("button", { name: label }).click();
+    await expect(page).toHaveURL(new RegExp(path + "$"));
+    const correct = finishDialog.getByLabel("Certo", { exact: true });
+    await expect(correct).toBeFocused();
+    await expect(correct).toBeInViewport();
+    await correct.fill("8");
+    await finishDialog.getByLabel("Errado", { exact: true }).fill("2");
+    await expect(finishDialog.getByText("80%", { exact: true })).toBeVisible();
+    await expect(finishDialog.getByRole("button", { name: "Salvar e concluir" })).toBeEnabled();
+    await finishDialog.getByRole("button", { name: "Fechar" }).click();
+    expect(requests).toEqual([]);
+  }
+  await page.goto("/registro");
 
   await page.getByRole("tab", { name: "Cronômetro", exact: true }).click();
   await page.getByRole("button", { name: "Iniciar cronômetro" }).click();

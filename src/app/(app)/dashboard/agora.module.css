@@ -117,7 +117,7 @@
 .facts dt { color: var(--minor); }
 .facts dd { font-weight: 600; }
 .actions { gap: 10px; padding: 11px 2.6%; }
-.actions a { padding: 10px 15px; font-size: 13px; min-height: 44px; border-radius: 10px; }
+.actions a, .actions > button { padding: 10px 15px; font-size: 13px; min-height: 44px; border-radius: 10px; }
 .actions :global(.sf-primary) { color: var(--ink); background: var(--brand); }
 .screen :global(.sf-secondary) { border: 1px solid var(--bd); color: var(--brand); background: var(--cardbg); }
 .actions :global(.sf-primary):hover { background: color-mix(in srgb, var(--brand) 85%, var(--txt)); }
@@ -177,7 +177,7 @@
   .identity { gap: 4px; font-size: 12px; }
   .lesson .subject { font-size: 24px; }
   .actions { padding: 11px 14px; gap: 8px; }
-  .actions > a, .actions :global(.sf-tec-reference) > a { width: 100%; }
+  .actions > a, .actions > button, .actions :global(.sf-tec-reference) > a { width: 100%; }
   .actions :global(.sf-tec-reference) { padding-top: 8px; }
   .pair > section { padding: 14px; }
   .days { gap: 2px; }

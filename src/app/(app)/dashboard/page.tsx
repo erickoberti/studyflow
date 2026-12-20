@@ -1,6 +1,7 @@
+import { ActiveStudyPanel } from "@/components/study/active-study-panel";
 import { AnswerCounts } from "@/components/answer-counts";
 import Link from "next/link";
-import { ArrowRight, BookOpen, Check, Clock3, Flame, ListChecks, Play, Repeat2, Target } from "lucide-react";
+import { ArrowRight, BookOpen, Check, Clock3, Flame, Repeat2, Target } from "lucide-react";
 import { requireUser } from "@/lib/auth";
 import { requireActiveStudyGuide } from "@/lib/study-guide";
 import { cycleService } from "@/lib/cycle-service";
@@ -106,8 +107,16 @@ export default async function DashboardPage() {
       </div>
       {current || active ? (
         <div className={agora.actions}>
-          <Link href="/registro?modo=timer" className="sf-primary"><Play size={17} aria-hidden />{active ? "Retomar sessão" : "Iniciar agora"}</Link>
-          <Link href="/registro" className="sf-secondary"><ListChecks size={17} aria-hidden />Registrar sem cronômetro</Link>
+          <ActiveStudyPanel
+            shortcut userId={user.id} studyGuideId={guide.id}
+            initialActive={active && (active.status === "ACTIVE" || active.status === "PAUSED") ? { ...active, status: active.status } : null}
+            suggestion={current}
+            defaultMinutes={programItem?.plannedMinutes ?? settings.sessionMinutes}
+            summary={{ todayMinutes: minutes, todayQuestions: questions, dailyGoal: goal, streak: dashboard.totals.streakDays }}
+          />
+          <Link href="/registro?modo=timer" className="sf-secondary">
+            <Clock3 size={17} aria-hidden />{active ? "Retomar sessão" : "Usar cronômetro"}
+          </Link>
           <TecReference reference={{ topic: programItem?.tecTopic, discipline: programItem?.tecDiscipline, status: programItem?.tecStatus, url: programItem?.tecUrl, legacy: referenceSubject?.tecReference }} />
         </div>
       ) : (

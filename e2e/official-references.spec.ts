@@ -85,7 +85,11 @@ test('formulários e navegação preservados sem gravar dados',async({page})=>{
  await page.goto('/registros'); const detail=page.locator('.history-details').first(); await detail.locator('summary').click(); await detail.getByRole('button',{name:'Editar',exact:true}).click(); await expect(page.getByText('Editando registro', {exact:true})).toBeVisible(); await page.getByRole('button',{name:'Cancelar',exact:true}).click();
  await page.goto('/ciclo'); await expect(page.locator('#sequencia ol > li').first()).toBeVisible(); const menu=page.locator('details').filter({has:page.locator('summary',{hasText:'Gerenciar posição #1'})}).first(); await menu.locator('summary').click(); await menu.getByRole('button',{name:'Excluir',exact:true}).click(); await expect(page.getByRole('alertdialog')).toBeVisible(); await page.getByRole('button',{name:'Cancelar',exact:true}).click();
  await page.goto('/revisao'); await page.getByRole('link',{name:/Concluídas recentemente/}).click(); await expect(page.getByRole('heading',{name:'Concluídas recentemente'})).toBeVisible(); await page.getByRole('link',{name:/Calendário/}).click(); await expect(page.getByRole('heading',{name:'Calendário de revisões'})).toBeVisible();
- await page.goto('/dashboard'); await page.getByRole('link',{name:'Iniciar agora',exact:true}).click(); await expect(page.getByRole('tabpanel',{name:'Cronômetro',exact:true})).toBeVisible();
+ await page.goto('/dashboard'); await page.getByRole('button',{name:'Iniciar agora',exact:true}).click();
+ await expect(page).toHaveURL(/\/dashboard$/);
+ await expect(page.getByRole('dialog').getByLabel('Certo',{exact:true})).toBeFocused();
+ await page.keyboard.press('Escape');
+ await page.getByRole('link',{name:'Usar cronômetro',exact:true}).click(); await expect(page.getByRole('tabpanel',{name:'Cronômetro',exact:true})).toBeVisible();
  await page.goto('/registro?novo=1'); await expect(page.locator('main form').first()).toBeVisible();
 });
 
