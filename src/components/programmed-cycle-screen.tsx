@@ -1,3 +1,4 @@
+import { CycleAdjustment } from "./cycle-adjustment";
 import Link from "next/link";
 import { ArrowRight, Play } from "lucide-react";
 import { prisma } from "@/lib/prisma";
@@ -12,12 +13,23 @@ import styles from "@/app/(app)/ciclo/cycle-screen.module.css";
 
 export async function ProgrammedCycleScreen({ program, userId, studyGuideId, adjustment }: { program: LoadedProgram; userId: string; studyGuideId: string; adjustment?: string }) {
   const scope = { userId, studyGuideId };
-  const [current, preview, aggregates, entries, active, settings] = await Promise.all([
+  const [current, preview, aggregates, entries, active, settings, standalone] = await Promise.all([
     cycleService.getCurrent(userId, studyGuideId), cycleService.preview(userId, studyGuideId, 2),
     prisma.studySession.groupBy({ by: ["cycleEntryId", "programItemId"], where: scope, _sum: { questions: true, correct: true, wrong: true, estimatedMinutes: true }, _count: { _all: true } }),
     prisma.cycleEntry.findMany({ where: scope, select: { id: true, sessions: { where: scope, orderBy: [{ date: "desc" }, { createdAt: "desc" }], take: 5, select: { id: true, date: true, questions: true, correct: true, wrong: true, estimatedMinutes: true, cycleRound: true, programItemId: true, disciplineNameSnapshot: true, subjectNameSnapshot: true, subject: { select: { name: true, discipline: { select: { name: true } } } } } } } }),
     cycleService.getActive(userId, studyGuideId), getStudyGuideSettings(userId, studyGuideId),
+    prisma.studySession.findMany({
+      where: { ...scope, scope: { in: ["SUBJECT", "GENERAL"] }, cycleEntryId: null, programItemId: null, cycleRound: null, cyclePosition: null },
+      orderBy: [{ date: "desc" }, { id: "asc" }],
+      select: { id: true, subjectId: true, subject: { select: { name: true } }, date: true, updatedAt: true,
+        questions: true, correct: true, estimatedMinutes: true, programCompletion: { select: { id: true } } },
+    }),
   ]);
+  const sessions = standalone.map(s => ({
+    id: s.id, subjectId: s.subjectId, updatedAt: s.updatedAt.toISOString(), linked: Boolean(s.programCompletion),
+    label: [s.date.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" }),
+      s.subject?.name ?? "Revisão geral", s.correct + "/" + s.questions + " acertos", s.estimatedMinutes + " min"].join(" · "),
+  }));
   const items = program.items.filter(item => item.roundNumber === program.currentRound);
   const positionCount = items.length;
   const completed = items.filter(item => item.completion).length;
@@ -45,7 +57,14 @@ export async function ProgrammedCycleScreen({ program, userId, studyGuideId, adj
       return <article key={round} data-current={round === program.currentRound} aria-current={round === program.currentRound ? "step" : undefined}><div><h2>Volta {round}</h2><span>{count === positionCount ? "Concluída" : round === program.currentRound ? "Atual" : "Programada"}</span></div><StudyProgress label={`Progresso da volta ${round}`} value={count} max={positionCount} /><p>{count}/{positionCount} posições concluídas</p></article>;
     })}</section>
 
-    <section className={styles.progress} aria-label="Progresso da volta"><div><strong>{completed}/{positionCount} posições concluídas</strong><span>Posição atual: {current?.entry.orderIndex ?? "—"}/{positionCount}</span></div><StudyProgress label="Posições concluídas na volta" value={completed} max={positionCount} /><p>A volta avança após concluir as {positionCount} posições. Mudar o ponto atual não conclui um estudo.</p></section>
+    <CycleAdjustment key={program.id + ":" + program.version} studyGuideId={studyGuideId} version={program.version}
+      currentRound={program.currentRound} totalRounds={program.totalRounds} cursor={current?.entry.orderIndex}
+      finished={program.status === "COMPLETED"} sessions={sessions}
+      slots={program.items.filter(i => i.roundNumber <= program.currentRound).map(i => ({
+        id: i.id, position: i.entry.orderIndex, round: i.roundNumber, subject: i.subject.name, subjectId: i.subjectId,
+        credit: i.completion && { id: i.completion.id, kind: i.completion.kind, sourceSessionId: i.completion.sourceSessionId },
+      }))} />
+    <section className={styles.progress} aria-label="Progresso da volta"><div><strong>{completed}/{positionCount} posições concluídas</strong><span>Posição atual: {current?.entry.orderIndex ?? "—"}/{positionCount}</span></div><StudyProgress label="Posições concluídas na volta" value={completed} max={positionCount} /><p>Ao completar a volta por ajuste, confirme o avanço separadamente. Mudar o ponto atual não conclui um estudo.</p></section>
 
     <section className={styles.trail} id="sequencia" aria-labelledby="cycle-sequence-title"><h2 id="cycle-sequence-title">Sequência completa · volta {program.currentRound}</h2><p className={styles.trailHint}>Abra uma posição para consultar assunto, desempenho e últimas sessões.</p><ol className={`${styles.sequence} mt-3`}>{items.map((item, index) => {
       const history = historyByEntry.get(item.entryId) ?? [];
@@ -56,7 +75,9 @@ export async function ProgrammedCycleScreen({ program, userId, studyGuideId, adj
       const total = accumulated.reduce((sum, row) => sum + (row._sum.questions ?? 0), 0);
       const allCorrect = accumulated.reduce((sum, row) => sum + (row._sum.correct ?? 0), 0);
       return <CycleSequenceItem key={item.id} {...positions[index]}>
-        <p><strong>Nesta volta:</strong> {questions ? `${questions} questões · ${correct} acertos · ${currentStats?._sum.wrong ?? 0} erros · ${(correct / questions * 100).toFixed(0)}%` : "Sem questões registradas."} Meta: {item.questionGoal} questões.{item.minimumQuestions != null ? ` Referência mínima: ${item.minimumQuestions}.` : ""}{item.plannedMinutes != null ? ` Tempo previsto: ${item.plannedMinutes} min.` : ""}</p>
+        {item.completion?.kind === "MANUAL" && <p>Conclusão manual · sem sessão</p>}
+        {item.completion?.kind === "LINKED" && <p>Sessão avulsa vinculada · {sessions.find(s => s.id === item.completion?.sourceSessionId)?.label}</p>}
+        <p><strong>Nesta volta:</strong> {questions ? `${questions} questões · ${correct} acertos · ${currentStats?._sum.wrong ?? 0} erros · ${(correct / questions * 100).toFixed(0)}%` : "Sem questões lançadas diretamente no ciclo."} Meta: {item.questionGoal} questões.{item.minimumQuestions != null ? ` Referência mínima: ${item.minimumQuestions}.` : ""}{item.plannedMinutes != null ? ` Tempo previsto: ${item.plannedMinutes} min.` : ""}</p>
         {total > 0 ? <p><strong>Acumulado da posição:</strong> {total} questões · {(allCorrect / total * 100).toFixed(0)}% de acertos, incluindo outras voltas e assuntos.</p> : null}
         <TecReference reference={{ topic: item.tecTopic, discipline: item.tecDiscipline, url: item.tecUrl, status: item.tecStatus, legacy: item.subject.tecReference }} />
         {history.length ? <details><summary className="cursor-pointer text-sm text-primary">Últimas sessões desta posição</summary><ul className={styles.sessionHistory}>{history.map(session => <li key={session.id}><strong>{session.disciplineNameSnapshot ?? session.subject?.discipline.name ?? "Matéria anterior"}</strong> → {session.subjectNameSnapshot ?? session.subject?.name ?? "Assunto anterior"}<p>{session.programItemId ? `Volta ${session.cycleRound} · ` : "Histórico anterior · "}{session.questions ? `${session.questions} questões, ${session.correct} acertos, ${session.wrong} erros` : "Conteúdo"} · {session.estimatedMinutes} min · {session.date.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}</p></li>)}</ul></details> : <p>Nenhum estudo registrado nesta posição.</p>}

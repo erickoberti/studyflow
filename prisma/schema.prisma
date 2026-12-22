@@ -362,10 +362,11 @@ model CycleProgramItem {
 model CycleProgramCompletion {
   id               String @id @default(cuid())
   itemId           String @unique
-  sourceSessionId  String @unique
+  sourceSessionId  String? @unique
+  kind             String @default("CYCLE")
   completedAt      DateTime @default(now())
   item             CycleProgramItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
-  sourceSession    StudySession @relation(fields: [sourceSessionId], references: [id], onDelete: NoAction)
+  sourceSession    StudySession? @relation(fields: [sourceSessionId], references: [id], onDelete: NoAction)
 }
 
 model OfflineOperation {

@@ -1,3 +1,5 @@
+import { adjustCycle, type Adjustment } from "../src/lib/cycle-adjustment";
+import { BACKUP_FORMAT, BACKUP_VERSION, BACKUP_MODELS, backupOwnerFilter, backupSelect, validateBackup } from "../src/lib/backup";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { prisma } from "../src/lib/prisma";
@@ -93,6 +95,89 @@ test("migração preserva dados, 4×16 concluem uma vez, edições não reescrev
     await prisma.cycleProgramCompletion.deleteMany({ where: { item: { program: scope } } });
     await prisma.studySession.deleteMany({ where: scope }); await prisma.activeStudySession.deleteMany({ where: scope });
     await prisma.cycleProgram.deleteMany({ where: scope }); await prisma.user.delete({ where: { id: userId } });
+    await prisma.$disconnect();
+  }
+});
+
+test("ajustes preservam a posição 10, sessões, conclusões nativas e o backup", { skip: !isolated, timeout: 60000 }, async () => {
+  const user = await prisma.user.create({ data: { name: "Ajuste", email: `adjust-${Date.now()}@example.test`, passwordHash: "test" } });
+  const userId = user.id;
+  const { id: studyGuideId } = await prisma.studyGuide.create({ data: { userId, name: "Ajustes" } });
+  const scope = { userId, studyGuideId };
+  try {
+    const rows = defaultProgramRows().slice(0, 15);
+    await saveCycleProgram(userId, studyGuideId, { version: 0, rows, legacyCredits: [] });
+    const program = (await getCycleProgram(userId, studyGuideId))!;
+    const items = program.items.filter(i => i.roundNumber === 1);
+    const state = () => prisma.studyGuideCycleState.findUniqueOrThrow({ where: { studyGuideId } });
+    const sessions = () => prisma.studySession.findMany({ where: scope, orderBy: { id: "asc" } });
+    const base = { date: new Date(), questions: 10, correct: 7, wrong: 3, percentage: 70, estimatedMinutes: 20 };
+    for (const n of [6, 9]) {
+      const i = items[n - 1];
+      const session = await prisma.studySession.create({ data: { ...scope, ...base, scope: "CYCLE", cycleEntryId: i.entryId,
+        programItemId: i.id, subjectId: i.subjectId, cyclePosition: n, cycleRound: 1 } });
+      await prisma.cycleProgramCompletion.create({ data: { itemId: i.id, sourceSessionId: session.id } });
+    }
+    await setProgramPosition(userId, studyGuideId, items[9].entryId);
+    const original = await state();
+    assert.equal(original.currentOrderIndex, 10);
+    const source = await prisma.studySession.create({ data: { ...scope, ...base, subjectId: items[0].subjectId, scope: "SUBJECT", notes: "Preservar" } });
+    const general = await prisma.studySession.create({ data: { ...scope, ...base, scope: "GENERAL", activityType: "REVIEW" } });
+    const other = await prisma.studyGuide.create({ data: { userId, name: "Outro" } });
+    const foreign = await prisma.studySession.create({ data: { ...base, userId, studyGuideId: other.id, scope: "GENERAL" } });
+    const before = await sessions();
+    let version = program.version;
+    const target = (n: number) => ({ studyGuideId, itemId: items[n - 1].id, version });
+    const apply = async (a: Adjustment) => { await adjustCycle(userId, studyGuideId, a); version++; };
+    const link = (n: number, s: typeof source) => apply({ ...target(n), action: "link", sessionId: s.id, updatedAt: s.updatedAt.toISOString() });
+    const undo = async (n: number) => {
+      const credit = await prisma.cycleProgramCompletion.findUniqueOrThrow({ where: { itemId: target(n).itemId } });
+      await apply({ ...target(n), action: "undo", completionId: credit.id });
+    };
+    await assert.rejects(link(1, foreign));
+    await assert.rejects(link(1, { ...source, updatedAt: new Date(0) }));
+    await assert.rejects(undo(6));
+    await assert.rejects(apply({ ...target(9), action: "manual" }));
+    await assert.rejects(apply({ ...target(1), action: "advance", round: 1 }));
+    const stale = target(2);
+    await link(1, source);
+    await assert.rejects(apply({ ...stale, action: "manual" }));
+    await assert.rejects(link(2, source));
+    await link(2, general);
+    await apply({ ...target(3), action: "manual" });
+    const data: Record<string, unknown> = {};
+    for (const model of BACKUP_MODELS) {
+      const delegate = prisma[model[0].toLowerCase() + model.slice(1) as keyof typeof prisma] as unknown as { findMany(args: unknown): Promise<unknown[]> };
+      const where = backupOwnerFilter(model, userId);
+      data[model] = await delegate.findMany({ where, select: backupSelect(model) });
+    }
+    const backup = JSON.parse(JSON.stringify({ format: BACKUP_FORMAT, version: BACKUP_VERSION, accountId: userId, exportedAt: new Date().toISOString(), activeStudyGuideId: null, data }));
+    const credits = backup.data.CycleProgramCompletion;
+    for (const c of credits) if (c.kind === "CYCLE") delete c.kind;
+    assert.equal(validateBackup(backup, userId).data.CycleProgramCompletion.length, 5);
+    const manual = credits.find((c: { kind: string }) => c.kind === "MANUAL");
+    manual.sourceSessionId = source.id;
+    assert.throws(() => validateBackup(backup, userId));
+    for (const n of [1, 2, 3]) await undo(n);
+    assert.deepEqual(await sessions(), before);
+    assert.deepEqual(await state(), original);
+    await link(1, source);
+    for (let n = 2; n <= 15; n++) if (![6, 9].includes(n)) await apply({ ...target(n), action: "manual" });
+    assert.deepEqual(await state(), original);
+    assert.equal((await getCycleProgram(userId, studyGuideId))!.currentRound, 1);
+    assert.deepEqual(await sessions(), before);
+    await apply({ ...target(1), action: "advance", round: 1 });
+    const next = await state();
+    assert.equal(next.currentOrderIndex, 1);
+    assert.equal(next.roundNumber, 2);
+    await undo(1);
+    assert.deepEqual(await state(), next);
+    assert.deepEqual(await sessions(), before);
+  } finally {
+    await prisma.cycleProgramCompletion.deleteMany({ where: { item: { program: scope } } });
+    await prisma.studySession.deleteMany({ where: { userId } });
+    await prisma.cycleProgram.deleteMany({ where: scope });
+    await prisma.user.delete({ where: { id: userId } });
     await prisma.$disconnect();
   }
 });

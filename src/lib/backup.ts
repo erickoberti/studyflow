@@ -106,6 +106,7 @@ export function validateBackup(raw: unknown, userId: string): { data: BackupData
         value = { ...value };
         for (const field of additions) if (!(field in value)) value[field] = null;
       }
+      if (isObject(value) && name === "CycleProgramCompletion") value = { kind: "CYCLE", ...value };
       if (isObject(value) && name === "CycleProgramItem") {
         value = { plannedMinutes: null, minimumQuestions: null, ...value };
       }
@@ -162,10 +163,20 @@ export function validateBackup(raw: unknown, userId: string): { data: BackupData
       if (positions.length !== positionCount || positions.some((position, index) => position !== index + 1)) throw new InvalidBackupError(`A programação precisa das ${positionCount} posições em cada volta.`);
     }
   }
+  const completedItems = new Set<unknown>();
+  const creditedSessions = new Set<unknown>();
   for (const completion of data.CycleProgramCompletion) {
     const item = items.get(completion.itemId);
     const source = sessionById.get(completion.sourceSessionId);
-    if (!item || !source || source.scope !== "CYCLE" || source.cycleEntryId !== item.entryId || source.studyGuideId !== programs.get(item.programId)?.studyGuideId || source.programItemId && source.programItemId !== item.id) throw new InvalidBackupError("Conclusão incompatível com a sessão original.");
+    if (!item || completedItems.has(item.id)) throw new InvalidBackupError("Posição inválida ou repetida.");
+    completedItems.add(item.id);
+    if (completion.kind === "MANUAL" && completion.sourceSessionId === null) continue;
+    if (!source || creditedSessions.has(source.id) || source.studyGuideId !== programs.get(item.programId)?.studyGuideId)
+      throw new InvalidBackupError("Sessão ausente, repetida ou de outro guia.");
+    creditedSessions.add(source.id);
+    if (completion.kind === "LINKED" && (source.scope === "SUBJECT" || source.scope === "GENERAL")
+      && source.cycleEntryId === null && source.programItemId === null && source.cyclePosition === null && source.cycleRound === null) continue;
+    if (completion.kind !== "CYCLE" || source.scope !== "CYCLE" || source.cycleEntryId !== item.entryId || source.programItemId && source.programItemId !== item.id) throw new InvalidBackupError("Conclusão incompatível com a sessão original.");
   }
   return { data, activeStudyGuideId: raw.activeStudyGuideId as string | null };
 }

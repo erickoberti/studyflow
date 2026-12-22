@@ -96,10 +96,21 @@ export async function completeProgramItem(tx: Prisma.TransactionClient, userId: 
   if (pending) {
     await tx.studyGuideCycleState.update({ where: { studyGuideId }, data: { currentOrderIndex: pending.orderIndex, version: { increment: 1 } } });
   } else {
-    const finished = item.roundNumber === item.program.totalRounds;
-    await tx.cycleProgram.update({ where: { id: item.programId }, data: { status: finished ? "COMPLETED" : "ACTIVE", currentRound: finished ? item.roundNumber : item.roundNumber + 1, version: { increment: 1 } } });
-    await tx.studyGuideCycleState.update({ where: { studyGuideId }, data: { currentOrderIndex: finished ? positionCount : 1, ...(!finished ? { roundNumber: { increment: 1 } } : {}), version: { increment: 1 } } });
+    await finishProgramRound(tx, studyGuideId, item.program, positionCount);
   }
+}
+
+export async function finishProgramRound(tx: Prisma.TransactionClient, studyGuideId: string,
+  program: { id: string; currentRound: number; totalRounds: number }, positionCount: number) {
+  const finished = program.currentRound === program.totalRounds;
+  await tx.cycleProgram.update({ where: { id: program.id }, data: {
+    status: finished ? "COMPLETED" : "ACTIVE", currentRound: finished ? program.currentRound : program.currentRound + 1,
+    version: { increment: 1 },
+  } });
+  await tx.studyGuideCycleState.update({ where: { studyGuideId }, data: {
+    currentOrderIndex: finished ? positionCount : 1, ...(!finished ? { roundNumber: { increment: 1 } } : {}),
+    version: { increment: 1 },
+  } });
 }
 
 export async function extendCycleProgram(userId: string, studyGuideId: string, version: number) {
