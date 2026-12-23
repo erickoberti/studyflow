@@ -19,6 +19,7 @@ import styles from "./app-shell.module.css";
 type Guide = { id: string; name: string; icon: string; color: string };
 type ShellProps = {
   examCountdown?: { days: number; date: string } | null;
+  reviewsDue?: number;
   children: ReactNode;
   currentGuide?: Guide;
   guideOptions?: Guide[];
@@ -32,7 +33,7 @@ const week = { href: "/semana", label: "Semana", icon: CalendarDays };
 const notes = { href: "/erros", label: "Meus erros", icon: Bookmark };
 const more = { href: "/mais", label: "Mais recursos", icon: LayoutGrid };
 const groups = [
-  { title: "", links: [now, week, cycle] },
+  { title: "Dia a dia", links: [now, week, cycle] },
   { title: "Estudo", links: [
     { href: "/cadernos", label: "Cadernos", icon: BookOpen },
     { href: "/editais", label: "Edital", icon: ListChecks },
@@ -103,7 +104,7 @@ export function AppShell(props: ShellProps) {
   );
 }
 
-function ShellContent({ children, examCountdown, currentGuide, guideOptions = [], currentUser, scope }: ShellProps & { scope: string }) {
+function ShellContent({ children, examCountdown, reviewsDue = 0, currentGuide, guideOptions = [], currentUser, scope }: ShellProps & { scope: string }) {
   const pathname = usePathname();
   const router = useRouter();
   const { data: session } = useSession();
@@ -200,15 +201,15 @@ function ShellContent({ children, examCountdown, currentGuide, guideOptions = []
             <div key={group.title}>
               {group.title && <p>{group.title}</p>}
               {group.links.map(({ href, label, icon: Icon }) => (
-                <Link key={href} href={href === "/editais" ? "/editais?guia=ativo" : href} prefetch={false} aria-label={label} title={label} onClick={close}
+                <Link key={href} href={href === "/editais" ? "/editais?guia=ativo" : href} prefetch={false} aria-label={href === "/revisao" && reviewsDue ? `${label}, ${reviewsDue} vencidas` : label} title={label} onClick={close}
                   aria-current={current === href ? "page" : undefined}>
-                  <Icon /><span>{label}</span>
+                  <Icon /><span>{label}</span>{href === "/revisao" && reviewsDue > 0 && <b className={styles.count} aria-hidden="true">{reviewsDue}</b>}
                 </Link>
               ))}
             </div>
           ))}
         </nav>
-        {examCountdown && (inDrawer || !collapsed) && <Link href="/concurso" className={styles.countdown} onClick={close} title={examCountdown.date}>
+        {examCountdown && !home && (inDrawer || !collapsed) && <Link href="/concurso" className={styles.countdown} onClick={close} title={examCountdown.date}>
           {examCountdown.days === 0 ? "Prova hoje" : examCountdown.days === 1 ? "Prova amanhã" : "Prova em " + examCountdown.days + " dias"}
         </Link>}
         {inDrawer && <div className={styles.drawerAppearance}>Paleta{swatches}</div>}

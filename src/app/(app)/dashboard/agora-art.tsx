@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { disciplineColor } from "@/lib/discipline-color";
 import styles from "./agora.module.css";
 
 const trees = [
@@ -51,32 +52,31 @@ export function Landscape({ className }: { className?: string } = {}) {
   );
 }
 
-type DialProps = {
-  position?: number;
-  count: number;
-  round: number;
-  totalRounds?: number;
-};
+export type DialPosition = { position: number; discipline?: string | null; minutes: number; done: boolean };
 
-export function CycleDial({ position, count, round, totalRounds }: DialProps) {
-  const step = 360 / Math.max(1, count);
-  const gap = Math.min(2, step / 4);
-  const valid = position !== undefined && position > 0 && position <= count;
-  const turn = `volta ${round}${totalRounds ? `/${totalRounds}` : ""}`;
-  const label = valid ? `Posição ${position}/${count} · ${turn}` : `Ver ciclo · ${turn}`;
+const point = (turn: number) => `${(100 + 88 * Math.sin(turn * 2 * Math.PI)).toFixed(2)} ${(100 - 88 * Math.cos(turn * 2 * Math.PI)).toFixed(2)}`;
+
+/** Anel da volta: um arco por posição, com a cor da matéria e o tamanho do tempo planejado. */
+export function CycleDial({ position, positions, round, totalRounds }: { position?: number; positions: DialPosition[]; round: number; totalRounds?: number }) {
+  const total = positions.reduce((sum, item) => sum + item.minutes, 0) || 1;
+  const turn = `volta ${round}${totalRounds ? ` de ${totalRounds}` : ""}`;
+  const valid = positions.some(item => item.position === position);
+  const label = valid ? `Posição ${position} de ${positions.length}, ${turn}` : `Ver ciclo, ${turn}`;
+  const gap = Math.min(.004, .1 / positions.length);
+  let start = 0;
   return (
     <Link href="/ciclo" className={styles.dial} aria-label={label} title={label}>
-      <svg viewBox="0 0 200 200" aria-hidden>
-        <circle cx="100" cy="100" r="92" fill="var(--cardbg)" />
-        <circle cx="100" cy="100" r="84" pathLength="360" fill="none" stroke="var(--tone)"
-          strokeWidth="15" strokeDasharray={`${step - gap} ${gap}`} transform={`rotate(${-90 + gap / 2} 100 100)`} opacity=".44" />
-        {valid && <g transform={`rotate(${-90 + (position - 1) * step} 100 100)`}>
-          <circle cx="100" cy="100" r="84" pathLength="360" fill="none" stroke="var(--brand)"
-            strokeWidth="20" strokeDasharray={`${step - gap} ${360 - step + gap}`} transform={`rotate(${gap / 2} 100 100)`} />
-          <circle cx="166" cy="100" r="4" fill="currentColor" transform={`rotate(${step / 2} 100 100)`} />
-        </g>}
+      <svg viewBox="0 0 200 200" fill="none" aria-hidden>
+        {positions.length === 1 ? <circle cx="100" cy="100" r="88" stroke={disciplineColor(positions[0].discipline).dark} strokeWidth="16" /> : positions.map(item => {
+          const from = start / total;
+          start += item.minutes;
+          const to = start / total;
+          const current = item.position === position;
+          return <path key={item.position} d={`M${point(from + gap)}A88 88 0 ${to - from > .5 ? 1 : 0} 1 ${point(to - gap)}`}
+            stroke={disciplineColor(item.discipline).dark} strokeOpacity={current ? 1 : item.done ? .85 : .28} strokeWidth={current ? 20 : 11} />;
+        })}
       </svg>
-      <span><strong>{valid ? <>{position}<small> / {count}</small></> : "Ciclo"}</strong>{turn}</span>
+      <span><strong>{valid ? position : "Ciclo"}</strong>{valid ? `de ${positions.length}` : turn}</span>
     </Link>
   );
 }

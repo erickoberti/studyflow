@@ -14,6 +14,8 @@ const nextConfig = {
       "./node_modules/pdfjs-dist/{cmaps,standard_fonts,wasm}/**/*",
     ],
   },
+  // A agenda passou a fazer parte da Semana.
+  async redirects() { return [{ source: "/semana/agenda", destination: "/semana", permanent: false }]; },
   experimental: { serverActions: { bodySizeLimit: "2mb" } },
 };
 

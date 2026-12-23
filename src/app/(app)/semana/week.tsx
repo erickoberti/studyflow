@@ -37,7 +37,7 @@ export function Week({ today, sessions, goal, daily, active, target, children }:
   const delta = total.questions - previous.questions;
   return <>
     <header className={s.row}>
-      <div className={s.row}><h1>Semana</h1><Link href="/semana/agenda">Ver agenda</Link></div>
+      <h2>Resumo da semana</h2>
       <div className={s.tabs} role="group" aria-label="Semana exibida">
         {[-7, 0].map(value => {
           const first = shiftDayKey(monday(today), value);

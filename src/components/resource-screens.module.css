@@ -1,4 +1,4 @@
-.page { font-family: var(--font-inter),sans-serif; color: var(--foreground); width:100%; max-width:1376px; margin-inline:auto; padding-bottom:24px; }
+.page { font-family: var(--font-jakarta),sans-serif; color: var(--foreground); width:100%; max-width:1376px; margin-inline:auto; padding-bottom:24px; }
 .page > header { margin-bottom:28px; }
 .page h1 { font-size:28px; line-height:1.25; font-weight:700; letter-spacing:-.025em; }
 .page h2 { font-size:18px; line-height:1.4; }

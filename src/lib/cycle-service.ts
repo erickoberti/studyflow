@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { advanceWeightedState, selectCurrentCycleEntry, selectWeightedSubject, type CycleEngineSubject } from "@/lib/cycle-engine";
 import { calculateElapsedSeconds } from "@/lib/study-timer";
 import { advanceSubjectWeights, lockSubjectsForProgress, recalculateSubjectProgress } from "@/lib/subject-progress";
-import { completeProgramItem, currentProgramItem, getCycleProgram, lockProgramGuide, programSuggestion } from "@/lib/programmed-cycle-service";
+import { completeProgramItem, currentProgramItem, getCycleProgram, lockProgramGuide, programSuggestion, type LoadedProgram } from "@/lib/programmed-cycle-service";
 import { programReviewIntervals } from "@/lib/programmed-cycle";
 import { finishStudyDate, reviewCutoffForStudyDay } from "@/lib/study-date";
 import { studyDayKey } from "@/lib/study-insights";
@@ -32,8 +32,9 @@ function elapsedSeconds(session: { accumulatedSeconds: number; status: ActiveStu
 }
 
 export class CycleService {
-  async getCurrent(userId: string, studyGuideId: string) {
-    const program = await getCycleProgram(userId, studyGuideId);
+  /** `loaded` evita reler a programação inteira quando a página já a carregou. */
+  async getCurrent(userId: string, studyGuideId: string, loaded?: LoadedProgram | null) {
+    const program = loaded === undefined ? await getCycleProgram(userId, studyGuideId) : loaded;
     if (program) {
       const state = await prisma.studyGuideCycleState.findUnique({ where: { studyGuideId } });
       const item = currentProgramItem(program, state?.currentOrderIndex ?? 1);
@@ -58,8 +59,8 @@ export class CycleService {
     return { entry: { id: entry.id, orderIndex: entry.orderIndex, discipline: { id: discipline.id, name: discipline.name, questionGoal: discipline.questionGoal } }, subject: { id: selected.id, name: selected.name, weight: selected.weight, sortOrder: selected.sortOrder, tecReference: subjects.find(subject => subject.id === selected.id)?.tecReference ?? null }, roundNumber: state.roundNumber };
   }
 
-  async preview(userId: string, studyGuideId: string, count = 5) {
-    const program = await getCycleProgram(userId, studyGuideId);
+  async preview(userId: string, studyGuideId: string, count = 5, loaded?: LoadedProgram | null) {
+    const program = loaded === undefined ? await getCycleProgram(userId, studyGuideId) : loaded;
     if (program) {
       if (program.status !== "ACTIVE") return [];
       const state = await prisma.studyGuideCycleState.findUnique({ where: { studyGuideId } });
@@ -69,9 +70,9 @@ export class CycleService {
       const start = remaining.findIndex(item => item.id === current.id);
       const ordered = [...remaining.slice(start), ...remaining.slice(0, start)];
       const future = program.items.filter(item => item.roundNumber > program.currentRound);
-      return [...ordered, ...future].slice(0, count).map(item => ({ entryId: item.entryId, orderIndex: item.entry.orderIndex, roundNumber: item.roundNumber, discipline: { id: item.disciplineId, name: item.discipline.name, questionGoal: item.questionGoal }, subject: { id: item.subjectId, name: item.subject.name, weight: item.subject.weight } }));
+      return [...ordered, ...future].slice(0, count).map(item => ({ entryId: item.entryId, orderIndex: item.entry.orderIndex, roundNumber: item.roundNumber, plannedMinutes: item.plannedMinutes, discipline: { id: item.disciplineId, name: item.discipline.name, questionGoal: item.questionGoal }, subject: { id: item.subjectId, name: item.subject.name, weight: item.subject.weight } }));
     }
-    const current = await this.getCurrent(userId, studyGuideId);
+    const current = await this.getCurrent(userId, studyGuideId, program);
     if (!current) return [];
     const rawEntries = await prisma.cycleEntry.findMany({ where: { userId, studyGuideId, active: true }, include: { discipline: true, subject: { include: { discipline: true } } }, orderBy: { orderIndex: "asc" } });
     const entries = rawEntries
@@ -86,7 +87,7 @@ export class CycleService {
       if (!chosen || !discipline) return null;
       const updated = new Map(advanceWeightedState(candidates, chosen.id).map((subject) => [subject.id, subject]));
       virtual = virtual.map((subject) => updated.get(subject.id) ?? subject); lastByDiscipline.set(discipline.id, chosen.id);
-      return { entryId: entry.id, orderIndex: entry.orderIndex, roundNumber: current.roundNumber + Math.floor((start + offset) / entries.length), discipline: { id: discipline.id, name: discipline.name, questionGoal: discipline.questionGoal }, subject: { id: chosen.id, name: chosen.name, weight: chosen.weight } };
+      return { entryId: entry.id, orderIndex: entry.orderIndex, roundNumber: current.roundNumber + Math.floor((start + offset) / entries.length), plannedMinutes: null, discipline: { id: discipline.id, name: discipline.name, questionGoal: discipline.questionGoal }, subject: { id: chosen.id, name: chosen.name, weight: chosen.weight } };
     }).filter((item): item is NonNullable<typeof item> => Boolean(item));
   }
 

@@ -39,3 +39,13 @@ Alterações só de apresentação. Nenhuma regra de ciclo, sessão, sincroniza�
 - **Para voltar:**
   - `visual-v1` guarda a primeira versão do redesign;
   - `visual-antigo` guarda o visual anterior a ele.
+
+## Terceira rodada: Agora e Semana
+
+Só apresentação e leitura. Nenhuma migração, e nada novo é gravado.
+
+- **Agora:** faixa de dias clicável no topo, card do próximo estudo na cor da matéria, anel da volta com um arco por posição, fila das próximas posições, matérias mais fracas contra a meta e revisões vencidas com "Revisei".
+- **Semana:** une o planner e o resumo em `/semana`, com as visões Semana, Dia, Lista e Resumo, mais o calendário do mês. `/semana/agenda` redireciona para lá.
+- **Sugestões da semana** (`src/lib/week-plan.ts`): dias de folga não recebem estudo, e cada dia respeita o tempo da meta (`Metas`) além da meta de questões.
+- **Desempenho:** Agora e Semana carregam a programação do ciclo uma vez, em vez de uma por consulta.
+- **Menu:** contador de revisões vencidas. Fonte única (Plus Jakarta Sans).

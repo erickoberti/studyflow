@@ -1,2 +1,2 @@
-.screen { font-family: var(--font-inter), system-ui, sans-serif; color: var(--foreground); }
+.screen { font-family: var(--font-jakarta), system-ui, sans-serif; color: var(--foreground); }
 .screen h1 { font-size: clamp(24px, 2.4vw, 30px); letter-spacing: -.035em; font-weight: 700; line-height: 1.3; }

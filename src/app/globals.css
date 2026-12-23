@@ -197,7 +197,7 @@
   --primary-rgb: 155 75 44;
 }
 :root {
-  --round: 14px;
+  --round: 20px;
   --danger: #a63842;
   --right: rgb(var(--success-rgb));
   --wrong: rgb(var(--critical-rgb));
@@ -292,6 +292,22 @@ span:is(.sf-right, .sf-wrong) { font-weight: 600; white-space: nowrap; }
   .sf-primary { @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-control bg-primary px-5 text-sm font-semibold text-white transition-colors hover:bg-primary/90 disabled:opacity-50 sm:min-h-11; }
   .sf-secondary { @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-control bg-elevated px-4 text-sm font-medium text-textPrimary transition-colors hover:bg-primary/10 sm:min-h-11; }
 }
+:root {
+  --exam: #fbe9d2;
+  --examink: #5c3608;
+  --panel: color-mix(in srgb, var(--brand) 20%, var(--bg));
+  --pill: color-mix(in srgb, var(--cardbg) 72%, var(--panel));
+  --soft: color-mix(in srgb, var(--txt) 5%, var(--cardbg));
+  --act: color-mix(in srgb, var(--brand) 34%, #0e131a);
+  --actink: #fff;
+}
+:root.dark {
+  --exam: #46351f;
+  --examink: #f6d3a0;
+  --panel: color-mix(in srgb, var(--brand) 15%, var(--cardbg));
+  --act: var(--brand);
+  --actink: var(--ink);
+}
 html,
 body {
   min-height: 100%;
@@ -309,6 +325,8 @@ main :where(h1, h2, h3, p) {
 }
 
 body {
+  /* Uma família só: a variável da fonte existe a partir do body. */
+  --face: var(--font-jakarta), system-ui, sans-serif;
   font-size: 15px;
   line-height: 1.5;
   background: var(--background);
@@ -399,13 +417,13 @@ main a[class*="rounded"][class*="px-"]:not([class*="flex"]):not([class*="grid"])
 main.sf-content, main .sf-content { font-variant-numeric: tabular-nums; }
 main.sf-content h1, main .sf-content h1 {
   font-family: var(--face);
-  font-weight: 600;
-  letter-spacing: -.04em;
+  font-weight: 500;
+  letter-spacing: -.045em;
   text-wrap: balance;
   font-size: clamp(1.625rem, 2.4vw, 2.25rem);
   line-height: 1.15;
 }
-.sf-content .sf-surface { border: 1px solid var(--bd); box-shadow: var(--shadow); }
+.sf-content .sf-surface { border: 1px solid transparent; box-shadow: var(--shadow); }
 .sf-content .sf-primary { background: var(--brand); color: var(--ink); }
 .sf-content .sf-primary:hover { background: color-mix(in srgb, var(--brand) 90%, var(--txt)); }
 :where(a, button, input, select, textarea, summary):focus-visible { outline-color: var(--brand); }

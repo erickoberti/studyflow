@@ -1,22 +1,25 @@
 import { ActiveStudyPanel } from "@/components/study/active-study-panel";
 import { AnswerCounts } from "@/components/answer-counts";
+import type { CSSProperties } from "react";
 import Link from "next/link";
-import { ArrowRight, BookOpen, Check, Clock3, Flame, Repeat2, Target } from "lucide-react";
+import { ArrowRight, BookOpen, Clock3 } from "lucide-react";
 import { requireUser } from "@/lib/auth";
 import { requireActiveStudyGuide } from "@/lib/study-guide";
 import { cycleService } from "@/lib/cycle-service";
 import { getDashboardData } from "@/lib/analytics";
 import { getStudyGuideSettings } from "@/lib/study-guide-settings";
-import { studyWeek } from "@/lib/study-insights";
 import { weeklyStudyTime } from "@/lib/daily-goals";
 import { ensureDailyGoalSettings } from "@/lib/daily-goals-service";
 import { StudyTimeCard } from "@/components/weekly-study-time";
 import { getCycleProgram } from "@/lib/programmed-cycle-service";
 import { prisma } from "@/lib/prisma";
 import { GuideSetupNotice } from "@/components/guide-setup-notice";
-import { StudyProgress, TecReference } from "@/components/study-ui";
+import { TecReference } from "@/components/study-ui";
 import shell from "@/components/official-shell.module.css";
-import { CycleDial, Landscape } from "./agora-art";
+import { disciplineColorStyle } from "@/lib/discipline-color";
+import { getWeekPlan, WEEK_PREVIEW_SIZE } from "@/lib/week-plan-service";
+import { CycleDial } from "./agora-art";
+import { DayBoard, ReviewDone } from "./day-board";
 import agora from "./agora.module.css";
 import styles from "./dashboard-screen.module.css";
 
@@ -27,23 +30,22 @@ export default async function DashboardPage() {
   const guide = await requireActiveStudyGuide(user.id);
   const scope = { userId: user.id, studyGuideId: guide.id };
   const now = new Date();
-  const schedule = await ensureDailyGoalSettings(user.id, guide.id);
-  const [current, active, preview, dashboard, settings, positionCount, recent, reviews, program] = await Promise.all([
-    cycleService.getCurrent(user.id, guide.id), cycleService.getActive(user.id, guide.id), cycleService.preview(user.id, guide.id, 2),
+  // A programação é carregada uma vez e reaproveitada pelo ciclo.
+  const [schedule, program] = await Promise.all([ensureDailyGoalSettings(user.id, guide.id), getCycleProgram(user.id, guide.id)]);
+  const [current, active, preview, dashboard, settings, entries, recent, reviews] = await Promise.all([
+    cycleService.getCurrent(user.id, guide.id, program), cycleService.getActive(user.id, guide.id), cycleService.preview(user.id, guide.id, WEEK_PREVIEW_SIZE, program),
     getDashboardData(user.id, guide.id, schedule.timeZone, now), getStudyGuideSettings(user.id, guide.id),
-    prisma.cycleEntry.count({ where: { ...scope, active: true } }),
+    prisma.cycleEntry.findMany({ where: { ...scope, active: true }, orderBy: { orderIndex: "asc" }, select: { orderIndex: true, discipline: { select: { name: true } }, subject: { select: { discipline: { select: { name: true } } } } } }),
     prisma.studySession.findMany({ where: scope, orderBy: [{ date: "desc" }, { createdAt: "desc" }], take: 3, include: { subject: { include: { discipline: true } }, cycleEntry: { include: { discipline: true } } } }),
     prisma.reviewSchedule.findMany({ where: { ...scope, status: "PENDING" }, orderBy: { dueAt: "asc" }, distinct: ["subjectId"], select: { id: true, dueAt: true, subjectId: true, subject: { select: { name: true } } } }),
-    getCycleProgram(user.id, guide.id),
   ]);
   const today = dashboard.byDay.find(day => day.date === dashboard.todayKey);
   const studyTime = weeklyStudyTime(dashboard.todayKey, schedule, new Map(dashboard.byDay.map(day => [day.date, day.estimatedMinutes])));
   const questions = today?.questions ?? 0;
   const minutes = today?.estimatedMinutes ?? 0;
   const goal = dashboard.totals.dailyQuestionsGoal;
-  const week = studyWeek(dashboard.byDay, dashboard.todayKey);
-  const weekQuestions = week.filter(day => !day.future).reduce((sum, day) => sum + day.questions, 0);
-  const weekCorrect = week.filter(day => !day.future).reduce((sum, day) => sum + day.correct, 0);
+  const plan = await getWeekPlan({ scope, todayKey: dashboard.todayKey, schedule, settings, preview });
+  const weekQuestions = plan.reduce((sum, day) => sum + day.questions, 0);
   const weeklyGoal = dashboard.totals.weeklyQuestionsGoal;
   const due = reviews.filter(review => review.dueAt <= now);
   const upcomingReview = reviews.find(review => review.dueAt > now);
@@ -54,116 +56,95 @@ export default async function DashboardPage() {
   const position = active?.cycle?.position ?? current?.entry.orderIndex;
   const sessionGoal = active?.discipline.questionGoal ?? current?.entry.discipline.questionGoal ?? settings.questionsPerSession;
   const programItem = program?.items.find(item => item.entry.orderIndex === position && item.roundNumber === round);
-  const referenceSubject = subjectId ? await prisma.subject.findFirst({ where: { ...scope, id: subjectId }, select: { tecReference: true } }) : null;
+  const [referenceSubject, lastSession] = subjectId ? await Promise.all([
+    prisma.subject.findFirst({ where: { ...scope, id: subjectId }, select: { tecReference: true } }),
+    prisma.studySession.findFirst({ where: { ...scope, subjectId, questions: { gt: 0 } }, orderBy: [{ date: "desc" }, { createdAt: "desc" }], select: { percentage: true } }),
+  ]) : [null, null];
   const finished = program?.status === "COMPLETED";
-  const next = preview[1];
+  const queue = preview.slice(1, 5);
+  const roundItems = program?.items.filter(item => item.roundNumber === round) ?? [];
+  const positions = roundItems.length
+    ? roundItems.map(item => ({ position: item.entry.orderIndex, discipline: item.discipline.name, minutes: item.plannedMinutes ?? settings.sessionMinutes, done: Boolean(item.completion) }))
+    : entries.map(entry => ({ position: entry.orderIndex, discipline: entry.discipline?.name ?? entry.subject?.discipline.name, minutes: 1, done: entry.orderIndex < (position ?? 0) }));
+  const average = dashboard.disciplineStats.find(item => item.discipline === discipline && item.questions > 0);
+  const plannedMinutes = programItem?.plannedMinutes ?? settings.sessionMinutes;
+  const target = settings.targetPercentage;
+  const weakest = dashboard.disciplineStats.filter(item => item.questions > 0).sort((a, b) => a.percentage - b.percentage).slice(0, 4);
+  const daysToExam = settings.examDate ? Math.ceil((settings.examDate.getTime() - now.getTime()) / 86_400_000) : null;
   const dateLabel = new Intl.DateTimeFormat("pt-BR", { timeZone: schedule.timeZone, weekday: "long", day: "numeric", month: "long" }).format(now);
-  const weekday = new Intl.DateTimeFormat("pt-BR", { weekday: "short", timeZone: "UTC" });
-  const performance = [...dashboard.disciplineStats].filter(item => item.questions > 0).sort((a, b) => b.questions - a.questions).slice(0, 3);
 
   return <div className={`${shell.screen} ${agora.screen}`}>
     <GuideSetupNotice name={guide.name} {...guide._count} />
-    <header className={agora.strip}>
-      <div className={agora.greeting}>
+    <header className={agora.top}>
+      <div>
         <h1>Olá, {user.name?.split(" ")[0] ?? "Aluno"}.</h1>
-        <p>{dateLabel}</p>
+        <p>{dateLabel}. {weekQuestions}{weeklyGoal > 0 ? ` de ${weeklyGoal}` : ""} questões nesta semana{dashboard.totals.streakDays > 1 ? `, ${dashboard.totals.streakDays} dias seguidos` : ""}.</p>
       </div>
-      <ol className={agora.days} aria-label="Semana atual">
-        {week.map(day => (
-          <li key={day.date} aria-current={day.today ? "date" : undefined}
-            data-active={day.questions > 0 || day.minutes > 0}
-            title={`${day.questions} questões · ${day.minutes} minutos`}>
-            {weekday.format(new Date(`${day.date}T12:00:00Z`)).replace(".", "")}
-            <strong>{day.date.slice(-2)}</strong>
-            <span className="sr-only">{day.questions} questões · {day.minutes} minutos</span>
-          </li>
-        ))}
-      </ol>
+      {settings.examDate && daysToExam !== null && daysToExam >= 0 ? <Link href="/concurso" className={agora.exam}>
+        <b>{daysToExam === 0 ? "A prova é hoje" : daysToExam === 1 ? "Falta 1 dia" : `${daysToExam} dias`}</b>{daysToExam > 0 ? ` até a prova, em ${shortDate(settings.examDate)}` : ""}
+      </Link> : null}
     </header>
 
-    <section className={agora.session} aria-labelledby="next-study-title">
-      <div className={agora.lesson}>
-        <Landscape />
-        {current || active ? (
-          <CycleDial position={position} count={positionCount} round={round} totalRounds={program?.totalRounds} />
-        ) : null}
-        <div className={agora.details}>
+    <DayBoard week={plan} goal={goal} aside={<>
+      <section className={agora.panel} aria-labelledby="weak-title">
+        <header><h2 id="weak-title">Onde você mais perde ponto</h2></header>
+        {weakest.length ? <>
+          <p className={agora.hint}>Acerto por matéria. A linha marca a meta de {target}%.</p>
+          <ul className={agora.bars}>{weakest.map(item => <li key={item.discipline} className="sf-disc" style={disciplineColorStyle(item.discipline)}>
+            <p><span>{item.discipline}</span><strong>{item.percentage.toFixed(0)}%</strong></p>
+            <div role="img" aria-label={`${item.correct} acertos em ${item.questions} questões, meta de ${target}%`}><i style={{ width: `${Math.min(100, item.percentage)}%` }} /><b style={{ left: `${Math.min(100, target)}%` }} /></div>
+          </li>)}</ul>
+        </> : <p className={agora.empty}>Registre questões para ver onde concentrar o estudo.</p>}
+        <Link href="/estatisticas" className={agora.wide}>Ver desempenho</Link>
+      </section>
+      <section className={agora.panel} aria-labelledby="pending-reviews-title">
+        <header><h2 id="pending-reviews-title">Revisões vencidas</h2><strong className={agora.late} data-none={!due.length}>{due.length}</strong></header>
+        {due.length ? <ul className={agora.rows}>{due.slice(0, 4).map(item => <li key={item.id}>
+          <p>{item.subject.name}<small>venceu em {shortDate(item.dueAt)}</small></p><ReviewDone id={item.id} subject={item.subject.name} />
+        </li>)}</ul> : <p className={agora.empty}>{upcomingReview ? `Tudo em dia. Próxima em ${shortDate(upcomingReview.dueAt)}: ${upcomingReview.subject.name}.` : "Tudo em dia. As revisões aparecem conforme seus resultados."}</p>}
+        <Link href="/revisao" className={agora.wide}>{due.length > 4 ? `Ver as ${due.length} revisões` : "Organizar revisões"}</Link>
+      </section>
+    </>}>
+      <section className={agora.hero} aria-labelledby="next-study-title" style={discipline ? disciplineColorStyle(discipline) : { "--disc": "#285e92" } as CSSProperties}>
+        <div className={agora.lesson}>
           <div className={agora.identity}>
-            {discipline ? <h2 id="next-study-title">{discipline}</h2> : null}
-            <span>{active ? active.status === "PAUSED" ? "Sessão pausada" : "Sessão em andamento" : finished ? "Voltas concluídas" : "Próximo estudo"}</span>
+            <span>{active ? active.status === "PAUSED" ? "Sessão pausada" : "Sessão em andamento" : finished ? "Voltas concluídas" : "Próximo estudo"}{current || active ? `, volta ${round}${program ? ` de ${program.totalRounds}` : ""}` : ""}</span>
+            <h2 id="next-study-title">{discipline ?? (finished ? "Um ciclo completo. Um novo passo." : "Prepare seu ciclo de estudos")}</h2>
+            <p>{discipline ? subject : finished ? "Seu histórico e suas conclusões estão preservados." : "Comece cadastrando as matérias e os assuntos do seu concurso."}</p>
+            <div className={agora.actions}>
+              {current || active ? <>
+                <ActiveStudyPanel
+                  shortcut userId={user.id} studyGuideId={guide.id}
+                  initialActive={active && (active.status === "ACTIVE" || active.status === "PAUSED") ? { ...active, status: active.status } : null}
+                  suggestion={current}
+                  defaultMinutes={plannedMinutes}
+                  summary={{ todayMinutes: minutes, todayQuestions: questions, dailyGoal: goal, streak: dashboard.totals.streakDays }}
+                />
+                <Link href="/registro?modo=timer" className="sf-secondary"><Clock3 size={17} aria-hidden />{active ? "Retomar sessão" : "Usar cronômetro"}</Link>
+              </> : <>
+                <Link href={finished ? "/registro?novo=1" : "/base?tab=disciplinas&novo=1"} className="sf-primary">{finished ? "Registrar revisão mista" : "Adicionar matérias"}<ArrowRight size={17} aria-hidden /></Link>
+                <Link href={finished ? "/ciclo/configuracao" : "/ciclo"} className="sf-secondary">{finished ? "Planejar novas voltas" : "Configurar ciclo"}</Link>
+              </>}
+            </div>
           </div>
-          {discipline ? <p className={agora.subject}>{subject}</p> : <>
-            <h2 id="next-study-title" className={agora.subject}>{finished ? "Um ciclo completo. Um novo passo." : "Prepare seu ciclo de estudos"}</h2>
-            <p>{finished ? "Seu histórico e suas conclusões estão preservados." : "Comece cadastrando as matérias e os assuntos do seu concurso."}</p>
-          </>}
-          {current || active ? (
-            <dl className={agora.facts}>
-              <div><dt><Clock3 size={15} aria-hidden /><span className="sr-only">Tempo estimado</span></dt>
-                <dd>{programItem?.plannedMinutes ?? settings.sessionMinutes} minutos</dd></div>
-              <div><dt><Target size={15} aria-hidden />Meta da sessão</dt><dd>{sessionGoal} questões</dd></div>
-            </dl>
-          ) : null}
+          {(current || active) && positions.length ? <CycleDial position={position} positions={positions} round={round} totalRounds={program?.totalRounds} /> : null}
+          {current || active ? <dl className={agora.facts}>
+            <div><dt>Meta da sessão</dt><dd>{sessionGoal} questões</dd></div>
+            <div><dt>Duração</dt><dd>{plannedMinutes} min</dd></div>
+            <div><dt>Última vez</dt><dd>{lastSession ? `${lastSession.percentage.toFixed(0)}%` : "primeira vez"}</dd></div>
+            <div><dt>Média na matéria</dt><dd>{average ? `${average.percentage.toFixed(0)}%` : "sem questões"}</dd></div>
+          </dl> : null}
         </div>
-      </div>
-      {current || active ? (
-        <div className={agora.actions}>
-          <ActiveStudyPanel
-            shortcut userId={user.id} studyGuideId={guide.id}
-            initialActive={active && (active.status === "ACTIVE" || active.status === "PAUSED") ? { ...active, status: active.status } : null}
-            suggestion={current}
-            defaultMinutes={programItem?.plannedMinutes ?? settings.sessionMinutes}
-            summary={{ todayMinutes: minutes, todayQuestions: questions, dailyGoal: goal, streak: dashboard.totals.streakDays }}
-          />
-          <Link href="/registro?modo=timer" className="sf-secondary">
-            <Clock3 size={17} aria-hidden />{active ? "Retomar sessão" : "Usar cronômetro"}
-          </Link>
-          <TecReference reference={{ topic: programItem?.tecTopic, discipline: programItem?.tecDiscipline, status: programItem?.tecStatus, url: programItem?.tecUrl, legacy: referenceSubject?.tecReference }} />
-        </div>
-      ) : (
-        <div className={agora.actions}>
-          <Link href={finished ? "/registro?novo=1" : "/base?tab=disciplinas&novo=1"} className="sf-primary">{finished ? "Registrar revisão mista" : "Adicionar matérias"}<ArrowRight size={17} aria-hidden /></Link>
-          <Link href={finished ? "/ciclo/configuracao" : "/ciclo"} className="sf-secondary">{finished ? "Planejar novas voltas" : "Configurar ciclo"}</Link>
-        </div>
-      )}
-    </section>
-
-    <div className={agora.pair}>
-      <section className={agora.plan} aria-label="Plano de hoje">
-        {current || active || next ? <header>
-          <h2>{next ? "A seguir" : "Ciclo de estudos"}</h2>
-          <Link href="/ciclo" className={styles.textLink}>Ver ciclo <ArrowRight size={16} aria-hidden /></Link>
-        </header> : null}
-        {next ? <div className={agora.next}>
-          <span className={agora.index}>#{next.orderIndex}</span>
-          <div><h3>{next.discipline.name}{next.roundNumber !== round ? ` · volta ${next.roundNumber}` : ""}</h3>
-            <p>{next.subject.name}</p></div>
-        </div> : null}
-        <div className={agora.today}>
-          <div><h2>Hoje</h2><span>{questions} / {goal} questões {goal > 0 && questions >= goal ? <Check size={16} aria-label="Meta atingida" /> : null}</span></div>
-          <StudyProgress label="Questões de hoje" value={questions} max={goal} />
-        </div>
-        <div className={agora.summary}>
-          <p><Clock3 size={16} aria-hidden /><strong>{Math.floor(minutes / 60)}h {String(minutes % 60).padStart(2, "0")}m</strong> estudadas</p>
-          <p><Flame size={16} aria-hidden /><strong>{dashboard.totals.streakDays} {dashboard.totals.streakDays === 1 ? "dia" : "dias"}</strong> de sequência</p>
-          <Link href="/metas" className={styles.textLink}>Ajustar metas <ArrowRight size={15} aria-hidden /></Link>
-        </div>
+        {queue.length ? <ol className={agora.queue} aria-label="A seguir no ciclo">{queue.map(item => <li key={`${item.roundNumber}-${item.entryId}`} className="sf-disc" style={disciplineColorStyle(item.discipline.name)}>
+          <small>Posição {item.orderIndex}{item.roundNumber !== round ? `, volta ${item.roundNumber}` : ""}{item.plannedMinutes ? `, ${item.plannedMinutes} min` : ""}</small><b>{item.discipline.name}</b>
+        </li>)}</ol> : null}
       </section>
-      <section className={styles.card} aria-labelledby="weekly-title"><header><div><p className="sf-eyebrow">Consistência</p><h2 id="weekly-title">Sua semana</h2></div><Link href="/semana" className={styles.textLink}>Ver semana <ArrowRight size={15} aria-hidden /></Link></header>
-        <div className={styles.weekTotal}><strong>{weekQuestions}<span> / {weeklyGoal} questões</span></strong><span>{weeklyGoal > 0 ? `${Math.round(weekQuestions / weeklyGoal * 100)}% da meta` : "Meta não definida"}</span></div>
-        <StudyProgress label="Progresso semanal de questões" value={weekQuestions} max={weeklyGoal} />
-        <ol className={styles.week} aria-label="Atividade de segunda a domingo">{week.map(day => <li key={day.date} data-today={day.today} data-future={day.future} data-active={day.questions > 0 || day.minutes > 0} aria-label={`${day.date}: ${day.questions} questões, ${day.minutes} minutos${day.today ? ", hoje" : ""}`}><span>{weekday.format(new Date(`${day.date}T12:00:00Z`)).replace(".", "")}</span><strong>{day.future ? "—" : day.questions || (day.minutes > 0 ? <Check size={17} aria-label="Conteúdo estudado" /> : "·")}</strong><small>{day.today ? "hoje" : day.date.slice(-2)}</small></li>)}</ol>
-        <p className={styles.caption}>Segunda a domingo · {weekQuestions ? `${(weekCorrect / weekQuestions * 100).toFixed(0)}% de acertos nesta semana` : "Cada sessão conta para construir sua rotina."}</p>
-      </section>
-    </div>
+      <TecReference reference={{ topic: programItem?.tecTopic, discipline: programItem?.tecDiscipline, status: programItem?.tecStatus, url: programItem?.tecUrl, legacy: referenceSubject?.tecReference }} />
+    </DayBoard>
 
     <div className={agora.pair}>
       <StudyTimeCard week={studyTime} />
-      <section className={`${styles.card} ${styles.review}`} aria-labelledby="pending-reviews-title"><header><div><p className="sf-eyebrow">Consolidar o aprendizado</p><h2 id="pending-reviews-title">Revisões pendentes</h2></div><Repeat2 size={22} aria-hidden /></header><p className={styles.reviewCount}><strong>{due.length}</strong><span>{due.length === 1 ? "assunto para revisar" : "assuntos para revisar"}</span></p><p>{due.length ? "Reforce os pontos de dificuldade no seu ritmo. As revisões não bloqueiam o ciclo." : upcomingReview ? `Próxima revisão: ${shortDate(upcomingReview.dueAt)} · ${upcomingReview.subject.name}.` : "Tudo em dia. As sugestões aparecem conforme seus resultados de questões."}</p><Link href="/revisao" className="sf-secondary">{due.length ? "Organizar revisões" : "Ver revisões agendadas"}<ArrowRight size={16} aria-hidden /></Link></section>
-    </div>
-
-    <div className={agora.pair}>
       <section className={styles.card} aria-labelledby="recent-studies-title"><header><div><p className="sf-eyebrow">Últimos registros</p><h2 id="recent-studies-title">Atividade recente</h2></div><Link href="/registros" className={styles.textLink}>Ver histórico <ArrowRight size={15} aria-hidden /></Link></header><div className={styles.recentList}>{recent.map(session => <article key={session.id}><span className={styles.activityIcon}><BookOpen size={20} aria-hidden /></span><div><h3>{session.scope === "GENERAL" ? "Revisão geral" : session.disciplineNameSnapshot ?? session.subject?.discipline.name ?? session.cycleEntry?.discipline?.name ?? "Matéria anterior"}</h3><p>{session.scope === "GENERAL" ? "Todas as matérias" : session.subjectNameSnapshot ?? session.subject?.name ?? "Assunto anterior"}</p><small>{shortDate(session.date)}{session.estimatedMinutes > 0 && " · " + session.estimatedMinutes + " min"}{session.questions ? ` · ${session.questions} ${session.questions === 1 ? "questão" : "questões"}` : " · conteúdo"}</small></div><div className={styles.score} data-tone={session.percentage >= 70 ? "success" : "warning"}><strong>{session.questions ? `${session.percentage.toFixed(0)}%` : `${session.estimatedMinutes}m`}</strong><small>{session.questions ? <AnswerCounts correct={session.correct} wrong={session.wrong} nouns/> : "estudados"}</small></div></article>)}{!recent.length ? <p className={styles.empty}>Suas sessões concluídas aparecerão aqui. Comece pelo próximo estudo.</p> : null}</div></section>
-      <section className={styles.card} aria-labelledby="performance-title"><header><div><p className="sf-eyebrow">Acumulado do guia</p><h2 id="performance-title">Desempenho por matéria</h2></div></header>{performance.map(item => <article className={styles.performance} key={item.discipline}><div><h3>{item.discipline}</h3><strong>{item.percentage.toFixed(0)}%</strong></div><StudyProgress label={`Acertos em ${item.discipline}`} value={item.percentage} /><p>{item.questions} questões · <AnswerCounts correct={item.correct} wrong={item.wrong} nouns/></p></article>)}{!performance.length ? <p className={styles.empty}>Ainda sem questões suficientes para avaliar o desempenho. Estudos de conteúdo continuam contando como tempo dedicado.</p> : null}<Link href="/estatisticas" className={styles.textLink}>Explorar desempenho por assunto <ArrowRight size={15} aria-hidden /></Link></section>
     </div>
   </div>;
 }
